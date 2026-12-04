@@ -23,8 +23,14 @@ func newEventCmd() *cobra.Command {
 		newEventSubscriptionUpdateCmd(), newEventSubscriptionDeleteCmd())
 	notification := eventCommandGroup("notification", "Inspect and retry event notifications",
 		newEventNotificationListCmd(), newEventNotificationGetCmd(), newEventNotificationRetryCmd())
-	return eventCommandGroup("event", "Manage event subscriptions and inspect delivery",
+	cmd := eventCommandGroup("event", "Manage event subscriptions and inspect delivery",
 		newEventCatalogCmd(), subscription, notification)
+	cmd.Long = `Manage event subscriptions and inspect delivery.
+
+Guides
+  Event and callback setup         https://zhishuqifei.feishu.cn/docx/QCXpdmXINoQXYgx33TbczdmTn8g
+  Callback receiver development    https://zhishuqifei.feishu.cn/docx/UAWzdsBsToLdyux4DZOcAocgneh`
+	return cmd
 }
 
 func eventCommandGroup(use, short string, children ...*cobra.Command) *cobra.Command {
@@ -79,10 +85,16 @@ func (o eventListOptions) client() (*api.Client, string, error) {
 	return o.eventOptions.client()
 }
 
+const eventCatalogRecordEvents = `Record event types
+  make.record.created  A new record was created.
+  make.record.updated  A record's fields or status changed, including when a deleted record is restored.
+  make.record.deleted  A record was deleted in Make (soft delete).`
+
 func newEventCatalogCmd() *cobra.Command {
 	var opts eventOptions
 	cmd := &cobra.Command{
 		Use: "catalog", Short: "List subscribable objects and events", Args: cobra.NoArgs, SilenceUsage: true,
+		Long:    "List subscribable objects and events. Each row shows the events supported by that object.\n\n" + eventCatalogRecordEvents,
 		Example: "  makecli event catalog --app expense_app_beta_ --context test",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, output, err := opts.client()
@@ -105,7 +117,11 @@ func newEventCatalogCmd() *cobra.Command {
 			for _, object := range catalog.Objects {
 				rows = append(rows, []string{object.Key, object.Name, strings.Join(object.EventTypes, ", ")})
 			}
-			return writeEventTable(w, []any{"OBJECT KEY", "NAME", "EVENTS"}, rows)
+			if err := writeEventTable(w, []any{"OBJECT KEY", "NAME", "EVENTS"}, rows); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(w, "\n%s\n", eventCatalogRecordEvents)
+			return err
 		},
 	}
 	opts.addFlags(cmd)

@@ -263,6 +263,9 @@ makecli agent delete invoice_agent --app invoice_app --yes --output json
 
 ### 事件与回调
 
+- 配置事件组、准备接收地址并确认收到第一条通知。[Make 平台操作手册 | 事件与回调](https://zhishuqifei.feishu.cn/docx/QCXpdmXINoQXYgx33TbczdmTn8g)
+- 实现接收地址验证、解析事件消息、验签和解密。[事件与回调接收端开发指南](https://zhishuqifei.feishu.cn/docx/UAWzdsBsToLdyux4DZOcAocgneh)
+
 ```bash
 makecli --context test event catalog --app expense_app_beta_
 makecli --context test event subscription list --app expense_app_beta_ --name 巡店
@@ -275,6 +278,14 @@ makecli --context test event notification retry <notification-id> --app expense_
 ```
 
 `--app` 使用目标环境的实际 App key。`--context` 选择 Make 后端，`--profile` 选择凭证。列表每页默认 20 条，支持 `--page` 和 `--size`。输出沿用 `--output auto|table|json`。
+
+`event catalog` 列出每个对象可订阅的事件，终端表格下方以及 `event catalog --help` 都能看到事件释义。订阅配置的 `eventTypes` 使用表中的事件标识。
+
+| 事件标识 | 触发时机 |
+| --- | --- |
+| `make.record.created` | 新增一条记录 |
+| `make.record.updated` | 修改记录的字段或状态，恢复已删除记录也归在此类 |
+| `make.record.deleted` | 在 Make 中删除一条记录，触发条件是记录进入已删除状态（软删除） |
 
 事件目录要求事件组管理权限。查询事件组和通知要求查看事件与回调权限。通知详情默认展示投递状态及发送尝试，使用 `--include-payload` 可额外请求冻结的请求正文及可用的响应预览，由服务端校验权限。
 

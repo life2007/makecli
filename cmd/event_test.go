@@ -27,7 +27,7 @@ func TestEventCommands(t *testing.T) {
 			name: "catalog", path: "event-catalog", target: "GetResource",
 			args: []string{"catalog", "--output", "table"}, body: `{"appKey":"demo_beta_"}`,
 			response: `{"code":200,"data":{"appKey":"demo_beta_","objects":[{"key":"customer","name":"客户","eventTypes":["make.record.updated"]}]}}`,
-			want:     []string{"客户", "customer", "make.record.updated"},
+			want:     []string{"客户", "customer", "make.record.updated", "A new record was created.", "A record was deleted in Make"},
 		},
 		{
 			name: "subscription list", path: "subscription", target: "ListResources",
@@ -130,6 +130,21 @@ func TestEventCommands(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestEventCatalogHelpExplainsRecordEvents(t *testing.T) {
+	cmd := newEventCatalogCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--help"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"make.record.created", "make.record.updated", "a deleted record is restored", "make.record.deleted"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("catalog help missing %q", want)
+		}
 	}
 }
 
