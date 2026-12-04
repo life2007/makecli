@@ -1,13 +1,14 @@
 /**
  * [INPUT]: 依赖 cmd/client、cmd/output、internal/api、Cobra 和 tablewriter
  * [OUTPUT]: 提供 event 命令组、目录和事件组查询、共享输出与分页
- * [POS]: cmd/ 的事件与回调入口，--app 指定实际环境 App key
+ * [POS]: cmd/ 的事件与回调入口，从 --app 或项目清单读取主应用，按 --appRole 选择环境
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -43,27 +44,44 @@ func eventCommandGroup(use, short string, children ...*cobra.Command) *cobra.Com
 }
 
 type eventOptions struct {
-	appKey string
-	output string
+	appKey, appRole, output string
 }
 
 func (o *eventOptions) addFlags(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&o.appKey, "app", "", "actual environment app key (required)")
-	_ = cmd.MarkFlagRequired("app")
+	cmd.Flags().StringVar(&o.appKey, "app", "", "main App key (defaults to apps/dsl/app.yaml)")
+	cmd.Flags().StringVar(&o.appRole, "appRole", api.RoleProd, "target app role: beta | prod")
 	addOutputFlag(cmd, &o.output)
 }
 
-func (o eventOptions) client() (*api.Client, string, error) {
+func (o eventOptions) target() (string, *api.Client, string, error) {
+	if o.appRole != api.RoleProd && o.appRole != api.RoleBeta {
+		return "", nil, "", fmt.Errorf("--appRole must be beta or prod")
+	}
 	output, err := resolveOutputFormat(o.output)
 	if err != nil {
-		return nil, "", err
+		return "", nil, "", err
 	}
-	// Like the Agent configuration API, Change takes the actual App key (up to 128 characters).
-	if err := validAgentAppKey(o.appKey); err != nil {
-		return nil, "", err
+	appKey := o.appKey
+	if appKey == "" {
+		appKey, err = appKeyFromManifest(appDSLPath)
+		if err != nil {
+			return "", nil, "", fmt.Errorf("read app identity: %w; use --app <appKey> or run from the app project root", err)
+		}
+	}
+	if err := validAgentAppKey(appKey); err != nil {
+		return "", nil, "", err
 	}
 	client, err := newClientFromProfile()
-	return client, output, err
+	return appKey, client, output, err
+}
+
+func (o eventOptions) client(ctx context.Context) (string, *api.Client, string, error) {
+	appKey, client, output, err := o.target()
+	if err != nil {
+		return "", nil, "", err
+	}
+	appKey, err = client.ResolveEventAppKey(ctx, appKey, o.appRole)
+	return appKey, client, output, err
 }
 
 type eventListOptions struct {
@@ -78,11 +96,11 @@ func (o *eventListOptions) addFlags(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&o.size, "size", 20, "number of results per page (1–100)")
 }
 
-func (o eventListOptions) client() (*api.Client, string, error) {
+func (o eventListOptions) client(ctx context.Context) (string, *api.Client, string, error) {
 	if o.page < 1 || o.size < 1 || o.size > 100 {
-		return nil, "", fmt.Errorf("--page must be at least 1 and --size must be between 1 and 100")
+		return "", nil, "", fmt.Errorf("--page must be at least 1 and --size must be between 1 and 100")
 	}
-	return o.eventOptions.client()
+	return o.eventOptions.client(ctx)
 }
 
 const eventCatalogRecordEvents = `Record event types
@@ -91,17 +109,21 @@ const eventCatalogRecordEvents = `Record event types
   make.record.deleted  A record was deleted in Make (soft delete).`
 
 func newEventCatalogCmd() *cobra.Command {
+	return eventCommandGroup("catalog", "Browse the event catalog", newEventCatalogListCmd())
+}
+
+func newEventCatalogListCmd() *cobra.Command {
 	var opts eventOptions
 	cmd := &cobra.Command{
-		Use: "catalog", Short: "List subscribable objects and events", Args: cobra.NoArgs, SilenceUsage: true,
+		Use: "list", Short: "List subscribable objects and events", Args: cobra.NoArgs, SilenceUsage: true,
 		Long:    "List subscribable objects and events. Each row shows the events supported by that object.\n\n" + eventCatalogRecordEvents,
-		Example: "  makecli event catalog --app expense_app_beta_ --context test",
+		Example: "  makecli event catalog list --app visit_app",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, output, err := opts.client()
+			appKey, client, output, err := opts.client(cmd.Context())
 			if err != nil {
 				return err
 			}
-			catalog, err := client.GetEventCatalog(cmd.Context(), opts.appKey)
+			catalog, err := client.GetEventCatalog(cmd.Context(), appKey)
 			if err != nil {
 				return err
 			}
@@ -110,7 +132,7 @@ func newEventCatalogCmd() *cobra.Command {
 				return writeJSONTo(w, map[string]any{"data": catalog})
 			}
 			if len(catalog.Objects) == 0 {
-				_, err := fmt.Fprintf(w, "No subscribable objects found in app %q.\n", opts.appKey)
+				_, err := fmt.Fprintf(w, "No subscribable objects found in app %q (%s).\n", catalog.AppKey, opts.appRole)
 				return err
 			}
 			rows := make([][]string, 0, len(catalog.Objects))
@@ -133,13 +155,13 @@ func newEventSubscriptionListCmd() *cobra.Command {
 	var name string
 	cmd := &cobra.Command{
 		Use: "list", Short: "List event subscriptions in an app", Args: cobra.NoArgs, SilenceUsage: true,
-		Example: "  makecli event subscription list --app expense_app_beta_ --name expenses",
+		Example: "  makecli event subscription list --app visit_app",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, output, err := opts.client()
+			appKey, client, output, err := opts.client(cmd.Context())
 			if err != nil {
 				return err
 			}
-			items, page, err := client.ListEventSubscriptions(cmd.Context(), opts.appKey, name, opts.page, opts.size)
+			items, page, err := client.ListEventSubscriptions(cmd.Context(), appKey, name, opts.page, opts.size)
 			if err != nil {
 				return err
 			}
@@ -164,13 +186,13 @@ func newEventSubscriptionGetCmd() *cobra.Command {
 	var opts eventOptions
 	cmd := &cobra.Command{
 		Use: "get <subscription-id>", Short: "Show an event subscription", Args: cobra.ExactArgs(1), SilenceUsage: true,
-		Example: "  makecli event subscription get <subscription-id> --app expense_app_beta_",
+		Example: "  makecli event subscription get <subscription-id> --app visit_app",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, output, err := opts.client()
+			appKey, client, output, err := opts.client(cmd.Context())
 			if err != nil {
 				return err
 			}
-			subscription, err := client.GetEventSubscription(cmd.Context(), opts.appKey, args[0])
+			subscription, err := client.GetEventSubscription(cmd.Context(), appKey, args[0])
 			if err != nil {
 				return err
 			}

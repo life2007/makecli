@@ -1,7 +1,7 @@
 # internal/api/
 > L2 | 父级: /CLAUDE.md
 
-- `event.go` 通过 Change 管理接口查询事件目录、事件组和通知，并按预期尝试次数请求人工重试。复用应用请求头、追踪及敏感请求脱敏，事件接口拒绝重定向。
+- `event.go` 通过 Meta App 配对信息定位所选环境，再以该环境的实际 App key 调用 Change 管理接口。复用应用请求头、追踪及敏感请求脱敏，事件请求拒绝重定向。
 - `event_subscription_write.go` 封装 Change 事件组写接口，保留配置版本、幂等 ID、移除确认及凭据错误脱敏。
 
 ## 资源标识符语义

@@ -25,13 +25,13 @@ func newEventNotificationListCmd() *cobra.Command {
 	var filter api.EventNotificationFilter
 	cmd := &cobra.Command{
 		Use: "list", Short: "List event notifications in an app", Args: cobra.NoArgs, SilenceUsage: true,
-		Example: "  makecli event notification list --app expense_app_beta_ --status BLOCKED,PROCESS_BLOCKED",
+		Example: "  makecli event notification list --app visit_app",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, output, err := opts.client()
+			appKey, client, output, err := opts.client(cmd.Context())
 			if err != nil {
 				return err
 			}
-			items, page, err := client.ListEventNotifications(cmd.Context(), opts.appKey, filter, opts.page, opts.size)
+			items, page, err := client.ListEventNotifications(cmd.Context(), appKey, filter, opts.page, opts.size)
 			if err != nil {
 				return err
 			}
@@ -66,13 +66,13 @@ func newEventNotificationGetCmd() *cobra.Command {
 	var includePayload bool
 	cmd := &cobra.Command{
 		Use: "get <notification-id>", Short: "Show delivery status and attempts for a notification", Args: cobra.ExactArgs(1), SilenceUsage: true,
-		Example: "  makecli event notification get <notification-id> --app expense_app_beta_ --include-payload",
+		Example: "  makecli event notification get <notification-id> --app visit_app",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, output, err := opts.client()
+			appKey, client, output, err := opts.client(cmd.Context())
 			if err != nil {
 				return err
 			}
-			notification, err := client.GetEventNotification(cmd.Context(), opts.appKey, args[0], includePayload)
+			notification, err := client.GetEventNotification(cmd.Context(), appKey, args[0], includePayload)
 			if err != nil {
 				return err
 			}
@@ -97,7 +97,7 @@ func newEventNotificationRetryCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "retry <notification-id>", Short: "Schedule a manual retry for a failed notification", Args: cobra.ExactArgs(1), SilenceUsage: true,
 		Long:    "Schedule a retry for a failed notification using its observed attempt count. Use --expected-attempt-count for BLOCKED or --expected-process-attempt-count for PROCESS_BLOCKED.",
-		Example: "  makecli event notification retry <notification-id> --app expense_app_beta_ --expected-attempt-count 3 --reason 'Receiver recovered'",
+		Example: "  makecli event notification retry <notification-id> --app visit_app --expected-attempt-count 3 --reason 'Receiver recovered'",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			processing := cmd.Flags().Changed(processFlag)
 			if processing == cmd.Flags().Changed(deliveryFlag) || deliveryCount < 0 || processCount < 0 {
@@ -106,7 +106,7 @@ func newEventNotificationRetryCmd() *cobra.Command {
 			if strings.TrimSpace(reason) == "" {
 				return fmt.Errorf("--reason must not be blank")
 			}
-			client, output, err := opts.client()
+			appKey, client, output, err := opts.client(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -114,7 +114,7 @@ func newEventNotificationRetryCmd() *cobra.Command {
 			if processing {
 				count = processCount
 			}
-			receipt, err := client.RetryEventNotification(cmd.Context(), opts.appKey, args[0], reason, count, processing)
+			receipt, err := client.RetryEventNotification(cmd.Context(), appKey, args[0], reason, count, processing)
 			if err != nil {
 				return err
 			}

@@ -42,7 +42,7 @@ func TestEventSubscriptionWrites(t *testing.T) {
 			args:     []string{"create", "--from-stdin", "--client-request-id", "create-1"},
 			config:   `{"name":"巡店提醒","callback":{"url":"https://receiver.example/events"},"eventSubscriptions":[{"entityKey":"visit","eventTypes":["make.record.created"]}]}`,
 			input:    `{"verificationToken":"` + token + `","encryptKey":"` + key + `"}`,
-			request:  `{"appKey":"demo_beta_","clientRequestId":"create-1","schema":"1.0","name":"巡店提醒","callback":{"url":"https://receiver.example/events","verificationToken":"` + token + `","encryptKey":"` + key + `"},"eventSubscriptions":[{"entityKey":"visit","eventTypes":["make.record.created"]}]}`,
+			request:  `{"appKey":"preview_demo","clientRequestId":"create-1","schema":"1.0","name":"巡店提醒","callback":{"url":"https://receiver.example/events","verificationToken":"` + token + `","encryptKey":"` + key + `"},"eventSubscriptions":[{"entityKey":"visit","eventTypes":["make.record.created"]}]}`,
 			response: `{"code":200,"data":{"subscriptionId":"sub-1","configVersion":"1"}}`,
 			want:     []string{`"subscriptionId": "sub-1"`, `"configVersion": "1"`},
 		},
@@ -50,7 +50,7 @@ func TestEventSubscriptionWrites(t *testing.T) {
 			name: "update explicit removal", target: "UpdateResource",
 			args:     []string{"update", "sub-1", "--expected-version", "9007199254740993", "--confirm-removed", "visit", "--client-request-id", "update-1"},
 			config:   `{"name":"巡店提醒（更新）","eventSubscriptions":[]}`,
-			request:  `{"appKey":"demo_beta_","subscriptionId":"sub-1","expectedVersion":"9007199254740993","clientRequestId":"update-1","changes":{"name":"巡店提醒（更新）","eventSubscriptions":[]},"confirmRemoved":["visit"]}`,
+			request:  `{"appKey":"preview_demo","subscriptionId":"sub-1","expectedVersion":"9007199254740993","clientRequestId":"update-1","changes":{"name":"巡店提醒（更新）","eventSubscriptions":[]},"confirmRemoved":["visit"]}`,
 			response: `{"code":200,"data":{"subscriptionId":"sub-1","configVersion":"9007199254740994"}}`,
 			want:     []string{`"configVersion": "9007199254740994"`},
 		},
@@ -58,14 +58,14 @@ func TestEventSubscriptionWrites(t *testing.T) {
 			name: "update credentials only", target: "UpdateResource",
 			args:     []string{"update", "sub-1", "--expected-version", "1", "--from-stdin", "--client-request-id", "update-secrets-1"},
 			input:    `{"verificationToken":"` + token + `","encryptKey":null}`,
-			request:  `{"appKey":"demo_beta_","subscriptionId":"sub-1","expectedVersion":"1","clientRequestId":"update-secrets-1","changes":{"callback":{"verificationToken":"` + token + `","encryptKey":null}}}`,
+			request:  `{"appKey":"preview_demo","subscriptionId":"sub-1","expectedVersion":"1","clientRequestId":"update-secrets-1","changes":{"callback":{"verificationToken":"` + token + `","encryptKey":null}}}`,
 			response: `{"code":200,"data":{"subscriptionId":"sub-1","configVersion":"2"}}`,
 			want:     []string{`"configVersion": "2"`},
 		},
 		{
 			name: "delete", target: "DeleteResource",
 			args:     []string{"delete", "sub-1", "--expected-version", "2", "-y"},
-			request:  `{"appKey":"demo_beta_","subscriptionId":"sub-1","expectedVersion":"2"}`,
+			request:  `{"appKey":"preview_demo","subscriptionId":"sub-1","expectedVersion":"2"}`,
 			response: `{"code":200,"data":{"subscriptionId":"sub-1","configVersion":"3","deleted":true}}`,
 			want:     []string{`"subscriptionId": "sub-1"`, `"deleted": true`, `"configVersion": "3"`},
 		},
@@ -73,9 +73,12 @@ func TestEventSubscriptionWrites(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var calls atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if respondEventTestApp(t, w, r) {
+					return
+				}
 				calls.Add(1)
 				if r.Method != http.MethodPost || r.URL.Path != "/api/make/change/v1/subscription" ||
-					r.Header.Get("X-Make-Target") != "MakeService."+tt.target || r.Header.Get("X-Make-App-Key") != "demo_beta_" {
+					r.Header.Get("X-Make-Target") != "MakeService."+tt.target || r.Header.Get("X-Make-App-Key") != "preview_demo" {
 					t.Error("unexpected subscription route or application scope")
 				}
 				var got, want any
@@ -95,7 +98,7 @@ func TestEventSubscriptionWrites(t *testing.T) {
 			root.AddCommand(newEventCmd())
 			root.SetIn(strings.NewReader(tt.input))
 			args := append([]string{"event", "subscription"}, tt.args...)
-			args = append(args, "--app", "demo_beta_", "--output", "json")
+			args = append(args, "--app", "demo", "--appRole", "beta", "--output", "json")
 			if tt.config != "" {
 				args = append(args, "--json", eventConfigFile(t, tt.config))
 			}
@@ -166,6 +169,9 @@ func TestEventSubscriptionWriteErrorsPreserveCodesAndHideCredentials(t *testing.
 		t.Run(tt.name, func(t *testing.T) {
 			requestID := make(chan string, 1)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if respondEventTestApp(t, w, r) {
+					return
+				}
 				var req struct{ ClientRequestID string }
 				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 					t.Error(err)
@@ -224,6 +230,9 @@ func TestEventSubscriptionWriteErrorsPreserveCodesAndHideCredentials(t *testing.
 func TestEventSubscriptionGeneratedRequestIDIsReported(t *testing.T) {
 	requestID := make(chan string, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if respondEventTestApp(t, w, r) {
+			return
+		}
 		var body struct {
 			RequestID string `json:"clientRequestId"`
 		}

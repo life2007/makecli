@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 Client.ForApp、requestContext 和敏感请求调试脱敏
- * [OUTPUT]: 提供事件目录、事件组与通知查询、单条人工重试的客户端方法
+ * [INPUT]: 依赖 Meta 的 App 配对信息、Client.ForApp、requestContext 和敏感请求调试脱敏
+ * [OUTPUT]: 提供事件应用环境解析、事件目录、事件组、通知与人工重试的客户端方法
  * [POS]: internal/api 的 Change 管理接口，appKey 表达实际环境中的应用归属
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -25,6 +25,27 @@ const (
 )
 
 var errEventRedirect = errors.New("事件接口返回重定向，请检查 Make 后端地址")
+
+// ResolveEventAppKey returns the selected environment's key for Change, which authorizes the actual App.
+func (c *Client) ResolveEventAppKey(ctx context.Context, key, role string) (string, error) {
+	app, err := c.eventClient().GetAppContext(ctx, key)
+	if errors.Is(err, errEventRedirect) {
+		return "", errEventRedirect
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve app %q: %w", key, err)
+	}
+	if app.Key != key {
+		return "", fmt.Errorf("unexpected App key in metadata for %q", key)
+	}
+	if app.Role() == RoleBeta {
+		return "", fmt.Errorf("use the main App key and select Beta with --appRole beta")
+	}
+	if role == RoleBeta {
+		return app.KeyForEnv(EnvBeta)
+	}
+	return app.Key, nil
+}
 
 type EventCatalog struct {
 	AppKey  string        `json:"appKey"`
@@ -242,6 +263,15 @@ func (c *Client) RetryEventNotification(ctx context.Context, appKey, id, reason 
 	return &receipt, nil
 }
 
+func (c *Client) eventClient() *Client {
+	// Event diagnostics and callback settings can contain credentials or business data.
+	client := c.secretClient()
+	httpClient := *client.httpClient
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return errEventRedirect }
+	client.httpClient = &httpClient
+	return client
+}
+
 func (c *Client) requestEvent(ctx context.Context, appKey, target, path string, body, data any) (*EventPagination, error) {
 	var result struct {
 		Code       int              `json:"code"`
@@ -249,11 +279,7 @@ func (c *Client) requestEvent(ctx context.Context, appKey, target, path string, 
 		Data       json.RawMessage  `json:"data"`
 		Pagination *EventPagination `json:"pagination"`
 	}
-	// Subscription URLs and delivery diagnostics can contain secrets or business data.
-	client := c.ForApp(appKey).secretClient()
-	httpClient := *client.httpClient
-	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return errEventRedirect }
-	client.httpClient = &httpClient
+	client := c.ForApp(appKey).eventClient()
 	if err := client.requestContext(ctx, http.MethodPost, target, path, body, &result); err != nil {
 		if errors.Is(err, errEventRedirect) {
 			return nil, errEventRedirect

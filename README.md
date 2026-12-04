@@ -263,23 +263,15 @@ makecli agent delete invoice_agent --app invoice_app --yes --output json
 
 ### 事件与回调
 
-- 配置事件组、准备接收地址并确认收到第一条通知。[Make 平台操作手册 | 事件与回调](https://zhishuqifei.feishu.cn/docx/QCXpdmXINoQXYgx33TbczdmTn8g)
-- 实现接收地址验证、解析事件消息、验签和解密。[事件与回调接收端开发指南](https://zhishuqifei.feishu.cn/docx/UAWzdsBsToLdyux4DZOcAocgneh)
+订阅应用对象的记录变更，并把通知发送到指定的 HTTPS 接收地址。`--app` 指定主应用的 key。在应用项目根目录运行时，可以省略 `--app`，命令从 `apps/dsl/app.yaml` 读取。事件命令默认操作 Prod 环境，`--appRole` 可选择 `beta` 或 `prod`。
+
+#### 查看可订阅的事件
 
 ```bash
-makecli --context test event catalog --app expense_app_beta_
-makecli --context test event subscription list --app expense_app_beta_ --name 巡店
-makecli --context test event subscription get <subscription-id> --app expense_app_beta_
-makecli --context test event notification list --app expense_app_beta_ --status BLOCKED,PROCESS_BLOCKED
-makecli --context test event notification get <notification-id> --app expense_app_beta_
-makecli --context test event notification get <notification-id> --app expense_app_beta_ --include-payload
-makecli --context test event notification retry <notification-id> --app expense_app_beta_ \
-  --expected-attempt-count 3 --reason '接收端已恢复'
+makecli event catalog list --app visit_app
 ```
 
-`--app` 使用目标环境的实际 App key。`--context` 选择 Make 后端，`--profile` 选择凭证。列表每页默认 20 条，支持 `--page` 和 `--size`。输出沿用 `--output auto|table|json`。
-
-`event catalog` 列出每个对象可订阅的事件，终端表格下方以及 `event catalog --help` 都能看到事件释义。订阅配置的 `eventTypes` 使用表中的事件标识。
+事件目录按对象列出可订阅的事件，需要事件组管理权限。订阅配置的 `eventTypes` 使用以下事件标识。
 
 | 事件标识 | 触发时机 |
 | --- | --- |
@@ -287,13 +279,14 @@ makecli --context test event notification retry <notification-id> --app expense_
 | `make.record.updated` | 修改记录的字段或状态，恢复已删除记录也归在此类 |
 | `make.record.deleted` | 在 Make 中删除一条记录，触发条件是记录进入已删除状态（软删除） |
 
-事件目录要求事件组管理权限。查询事件组和通知要求查看事件与回调权限。通知详情默认展示投递状态及发送尝试，使用 `--include-payload` 可额外请求冻结的请求正文及可用的响应预览，由服务端校验权限。
+#### 管理事件组
 
-人工重试要求人工重试通知权限。对照详情中的 `attemptCount` 或 `processAttemptCount`，为 `BLOCKED` 指定 `--expected-attempt-count`，为 `PROCESS_BLOCKED` 指定 `--expected-process-attempt-count`。收到 `EVENT_RETRY_CONFLICT` 时，重新查询详情并确认当前状态。重试安排成功后，可用原通知 ID 查询实际投递结果。
+```bash
+makecli event subscription list --app visit_app
+makecli event subscription get <subscription-id> --app visit_app
+```
 
-#### 创建、修改和删除事件组
-
-`subscription.json` 示例
+创建事件组前，准备能通过 Make 地址验证的接收端，并确认拥有事件组管理权限和当前应用的密钥写入权限（`secret.variable.write`）。以下 `subscription.json` 订阅「巡店记录」新增事件。
 
 ```json
 {
@@ -306,16 +299,26 @@ makecli --context test event notification retry <notification-id> --app expense_
 ```
 
 ```bash
-makecli --context test event subscription create --app expense_app_beta_ --json subscription.json
-makecli --context test event subscription update <subscription-id> --app expense_app_beta_ \
+makecli event subscription create --app visit_app --json subscription.json
+makecli event subscription update <subscription-id> --app visit_app \
   --expected-version 1 --json changes.json
-makecli --context test event subscription delete <subscription-id> --app expense_app_beta_ \
+makecli event subscription delete <subscription-id> --app visit_app \
   --expected-version 2
 ```
 
-创建时会提示隐藏输入 Verification Token，加 `--encrypt` 同时输入 Encrypt Key。修改凭据可用 `--rotate-token` 或 `--rotate-encrypt-key`，关闭加密可用 `--disable-encryption`。脚本可加 `--from-stdin`，从标准输入读取包含 `verificationToken` 和可选 `encryptKey` 的 JSON 对象。修改时可只输入要轮换的字段，传入 `"encryptKey": null` 可关闭加密。创建或修改回调凭据需要当前应用的 `secret.variable.write`，回调地址由 Make 验证。
+创建时按提示输入 Verification Token，启用加密时用 `--encrypt` 同时输入 Encrypt Key。`changes.json` 只写需要修改的字段，例如 `{"name":"巡店提醒（更新）"}`。修改和删除使用详情返回的 `configVersion`。删除时按提示输入事件组 ID 确认。
 
-`changes.json` 只填写要修改的字段。`eventSubscriptions` 按清单替换，移除对象时用 `--confirm-removed <对象key>` 确认实际移除的对象，多个 key 用逗号分隔。修改和删除使用详情中的 `configVersion`，删除时输入事件组 ID 确认，脚本可用 `--yes/-y`。创建和修改可显式指定 `--client-request-id`，也可使用发起请求前写到 stderr 的自动生成 ID。结果不明时，使用同一 ID 和原参数重试。
+#### 查看投递记录
+
+```bash
+makecli event notification list --app visit_app
+makecli event notification get <notification-id> --app visit_app
+```
+
+查询事件组和通知需要查看事件与回调权限。通知详情包含投递状态和发送尝试，具有正文查看权限时可用 `--include-payload` 查看请求正文及可用的响应预览。筛选、分页、脚本输出及人工重试的参数可在相应命令的 `--help` 中查看。
+
+- 配置事件组、准备接收地址并确认收到第一条通知。[Make 平台操作手册 | 事件与回调](https://zhishuqifei.feishu.cn/docx/QCXpdmXINoQXYgx33TbczdmTn8g)
+- 实现接收地址验证、解析事件消息、验签和解密。[事件与回调接收端开发指南](https://zhishuqifei.feishu.cn/docx/UAWzdsBsToLdyux4DZOcAocgneh)
 
 ### 列出 App
 ```bash

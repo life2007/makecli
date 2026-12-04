@@ -43,9 +43,9 @@ func newEventSubscriptionCreateCmd() *cobra.Command {
 	var opts eventSubscriptionWriteOptions
 	cmd := &cobra.Command{
 		Use: "create", Short: "Create an event subscription", Args: cobra.NoArgs, SilenceUsage: true,
-		Example: "  makecli event subscription create --app expense_app_beta_ --json subscription.json",
+		Example: "  makecli event subscription create --app visit_app --json subscription.json",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, output, err := opts.client()
+			appKey, client, output, err := opts.target()
 			if err != nil {
 				return err
 			}
@@ -57,10 +57,14 @@ func newEventSubscriptionCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			appKey, err = client.ResolveEventAppKey(cmd.Context(), appKey, opts.appRole)
+			if err != nil {
+				return err
+			}
 			if err := opts.reportGeneratedID(cmd.ErrOrStderr(), requestID); err != nil {
 				return err
 			}
-			receipt, err := client.CreateEventSubscription(cmd.Context(), opts.appKey, requestID, config)
+			receipt, err := client.CreateEventSubscription(cmd.Context(), appKey, requestID, config)
 			if err != nil {
 				return fmt.Errorf("%w (--client-request-id %s)", err, requestID)
 			}
@@ -80,12 +84,12 @@ func newEventSubscriptionUpdateCmd() *cobra.Command {
 	var removed []string
 	cmd := &cobra.Command{
 		Use: "update <subscription-id>", Short: "Update an event subscription", Args: cobra.ExactArgs(1), SilenceUsage: true,
-		Example: "  makecli event subscription update <subscription-id> --app expense_app_beta_ --expected-version 1 --json changes.json",
+		Example: "  makecli event subscription update <subscription-id> --app visit_app --expected-version 1 --json changes.json",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := checkEventExpectedVersion(version); err != nil {
 				return err
 			}
-			client, output, err := opts.client()
+			appKey, client, output, err := opts.target()
 			if err != nil {
 				return err
 			}
@@ -97,10 +101,14 @@ func newEventSubscriptionUpdateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			appKey, err = client.ResolveEventAppKey(cmd.Context(), appKey, opts.appRole)
+			if err != nil {
+				return err
+			}
 			if err := opts.reportGeneratedID(cmd.ErrOrStderr(), requestID); err != nil {
 				return err
 			}
-			receipt, err := client.UpdateEventSubscription(cmd.Context(), opts.appKey, args[0], version, requestID, changes, removed)
+			receipt, err := client.UpdateEventSubscription(cmd.Context(), appKey, args[0], version, requestID, changes, removed)
 			if err != nil {
 				return fmt.Errorf("%w (--client-request-id %s)", err, requestID)
 			}
@@ -125,22 +133,26 @@ func newEventSubscriptionDeleteCmd() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use: "delete <subscription-id>", Short: "Delete an event subscription", Args: cobra.ExactArgs(1), SilenceUsage: true,
-		Example: "  makecli event subscription delete <subscription-id> --app expense_app_beta_ --expected-version 2",
+		Example: "  makecli event subscription delete <subscription-id> --app visit_app --expected-version 2",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := checkEventExpectedVersion(version); err != nil {
 				return err
 			}
-			client, output, err := opts.client()
+			appKey, client, output, err := opts.target()
 			if err != nil {
 				return err
 			}
 			if !yes {
-				target := fmt.Sprintf("event subscription %q from app %q", args[0], opts.appKey)
+				target := fmt.Sprintf("event subscription %q from app %q (%s)", args[0], appKey, opts.appRole)
 				if err := confirmDeletionByTypingKey(args[0], target); err != nil {
 					return err
 				}
 			}
-			receipt, err := client.DeleteEventSubscription(cmd.Context(), opts.appKey, args[0], version)
+			appKey, err = client.ResolveEventAppKey(cmd.Context(), appKey, opts.appRole)
+			if err != nil {
+				return err
+			}
+			receipt, err := client.DeleteEventSubscription(cmd.Context(), appKey, args[0], version)
 			if err != nil {
 				return err
 			}
