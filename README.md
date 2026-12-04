@@ -308,6 +308,8 @@ makecli event subscription delete <subscription-id> --app visit_app \
 
 创建时按提示输入 Verification Token，启用加密时用 `--encrypt` 同时输入 Encrypt Key。`changes.json` 只写需要修改的字段，例如 `{"name":"巡店提醒（更新）"}`。修改和删除使用详情返回的 `configVersion`。删除时按提示输入事件组 ID 确认。
 
+如果创建或修改超时、断线且结果不明，请在同一 Make 后端、同一应用环境下，用原参数、配置和凭据重试。用 `--client-request-id` 传入原请求 ID，自动生成的 ID 会在命令输出中显示。修改时也要复用原 `--expected-version`。
+
 修改订阅范围时，`eventSubscriptions` 会整体替换当前订阅清单，请填写要保留和新增的全部对象及事件。移除整个对象时，用 `--confirm-removed` 指定该对象的 key，多个 key 用逗号分隔。
 
 #### 查看投递记录

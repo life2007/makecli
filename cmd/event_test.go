@@ -71,6 +71,16 @@ func TestEventCommands(t *testing.T) {
 			want:     []string{`"data": []`, `"count": 0`},
 		},
 		{
+			name: "notification table shows event types and record IDs", path: "notification", target: "ListResources",
+			args: []string{"notification", "list", "--output", "table"}, body: `{"appKey":"preview_demo","pagination":{"page":1,"size":20}}`,
+			response: `{"code":200,"data":[
+				{"notificationId":"notice-create","entityKey":"customer","recordID":"9007199254740993","eventType":"make.record.created"},
+				{"notificationId":"notice-update","entityKey":"customer","recordID":"9007199254740993","eventType":"make.record.updated"},
+				{"notificationId":"notice-delete","entityKey":"customer","recordID":"9007199254740993","eventType":"make.record.deleted"}
+			],"pagination":{"page":1,"size":20,"total":3}}`,
+			want: []string{"EVENT", "RECORD ID", "Created", "Updated", "Deleted", "9007199254740993"},
+		},
+		{
 			name: "notification summary", path: "notification", target: "GetResource",
 			args:     []string{"notification", "get", "notice-1"},
 			body:     `{"appKey":"preview_demo","notificationId":"notice-1","includePayload":false}`,

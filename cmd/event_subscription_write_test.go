@@ -30,6 +30,29 @@ func eventConfigFile(t *testing.T, data string) string {
 	return path
 }
 
+func TestEventSubscriptionWriteHelpExplainsSafeRetry(t *testing.T) {
+	for _, action := range []string{"create", "update"} {
+		t.Run(action, func(t *testing.T) {
+			cmd := newEventCmd()
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetArgs([]string{"subscription", action, "--help"})
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"times out", "same Make context and app environment", "original --client-request-id"}
+			if action == "update" {
+				want = append(want, "original --expected-version")
+			}
+			for _, text := range want {
+				if !strings.Contains(out.String(), text) {
+					t.Errorf("help missing %q", text)
+				}
+			}
+		})
+	}
+}
+
 func TestEventSubscriptionWrites(t *testing.T) {
 	token := strings.Repeat("T", 32)
 	key := strings.Repeat("K", 32)

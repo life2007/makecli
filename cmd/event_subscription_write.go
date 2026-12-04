@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 event.go、app secret 掩码输入、删除确认及 Change 客户端
- * [OUTPUT]: 提供事件组创建、修改、删除
+ * [OUTPUT]: 提供事件组创建、修改、删除和写入超时后的重试指引
  * [POS]: cmd/event subscription 写命令，配置文件与回调凭据分别读取
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -21,6 +21,12 @@ import (
 	"github.com/qfeius/makecli/internal/api"
 	"github.com/spf13/cobra"
 )
+
+const eventSubscriptionRetryHelp = `
+
+If a request times out or the connection drops before you receive a result, rerun it
+in the same Make context and app environment with the original --client-request-id,
+arguments, configuration, and credentials. The command prints the ID if it generates one.`
 
 type eventSubscriptionWriteOptions struct {
 	eventOptions
@@ -43,7 +49,7 @@ func newEventSubscriptionCreateCmd() *cobra.Command {
 	var opts eventSubscriptionWriteOptions
 	cmd := &cobra.Command{
 		Use: "create", Short: "Create an event subscription", Args: cobra.NoArgs, SilenceUsage: true,
-		Long:    "Create an event subscription. Specify the target app environment with --appRole beta or --appRole prod.",
+		Long:    "Create an event subscription. Specify the target app environment with --appRole beta or --appRole prod." + eventSubscriptionRetryHelp,
 		Example: "  makecli event subscription create --app visit_app --appRole prod --json subscription.json",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			appKey, client, output, err := opts.target()
@@ -86,7 +92,8 @@ func newEventSubscriptionUpdateCmd() *cobra.Command {
 	var removed []string
 	cmd := &cobra.Command{
 		Use: "update <subscription-id>", Short: "Update an event subscription", Args: cobra.ExactArgs(1), SilenceUsage: true,
-		Long:    "Update selected subscription fields. When setting eventSubscriptions, supply the complete desired list. Use --confirm-removed to confirm each removed object.",
+		Long: "Update selected subscription fields. When setting eventSubscriptions, supply the complete desired list. Use --confirm-removed to confirm each removed object." +
+			eventSubscriptionRetryHelp + "\nFor an update, also reuse the original --expected-version.",
 		Example: "  makecli event subscription update <subscription-id> --app visit_app --expected-version 1 --json changes.json",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := checkEventExpectedVersion(version); err != nil {

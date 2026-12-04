@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 event.go 的公共选项、输出帮助和 internal/api 的通知客户端
- * [OUTPUT]: 提供通知列表、详情和单条人工重试
+ * [OUTPUT]: 提供通知列表及其事件类型和业务记录 ID、详情和单条人工重试
  * [POS]: cmd/event notification，正文预览由 --include-payload 显式请求
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -42,11 +42,13 @@ func newEventNotificationListCmd() *cobra.Command {
 			rows := make([][]string, 0, len(items))
 			for i := range items {
 				item := &items[i]
-				rows = append(rows, []string{item.NotificationID, item.SubscriptionName, item.EntityKey, item.Status,
-					fmt.Sprint(item.AttemptCount), item.EventTime})
+				rows = append(rows, []string{
+					item.NotificationID, item.EntityKey, eventNotificationTypeLabel(item.EventType), item.RecordID,
+					item.SubscriptionName, item.Status, item.EventTime,
+				})
 			}
 			return writeEventList(w, "event notifications", page.Total,
-				[]any{"NOTIFICATION ID", "SUBSCRIPTION", "OBJECT", "STATUS", "ATTEMPTS", "EVENT TIME"}, rows)
+				[]any{"NOTIFICATION ID", "OBJECT", "EVENT", "RECORD ID", "SUBSCRIPTION", "STATUS", "EVENT TIME"}, rows)
 		},
 	}
 	opts.addFlags(cmd)
@@ -59,6 +61,19 @@ func newEventNotificationListCmd() *cobra.Command {
 	cmd.Flags().StringVar(&filter.EventTimeFrom, "event-time-from", "", "start of event time range (RFC3339)")
 	cmd.Flags().StringVar(&filter.EventTimeTo, "event-time-to", "", "end of event time range (RFC3339)")
 	return cmd
+}
+
+func eventNotificationTypeLabel(eventType string) string {
+	switch eventType {
+	case "make.record.created":
+		return "Created"
+	case "make.record.updated":
+		return "Updated"
+	case "make.record.deleted":
+		return "Deleted"
+	default:
+		return eventType
+	}
 }
 
 func newEventNotificationGetCmd() *cobra.Command {
