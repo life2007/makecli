@@ -261,6 +261,51 @@ makecli agent delete invoice_agent --app invoice_app --yes --output json
 
 `--app` 必填，使用实际环境 App 的 key。软删除 Agent，保留历史记录。与 app delete 一致，默认要求输入 Agent key 确认，--yes/-y 跳过；非交互环境必须加 --yes。输出默认 auto，终端显示删除结果，管道输出 `key`、`appKey` 和 `deleted: true`。
 
+### 事件与回调
+
+```bash
+makecli --context test event catalog --app expense_app_beta_
+makecli --context test event subscription list --app expense_app_beta_ --name 巡店
+makecli --context test event subscription get <subscription-id> --app expense_app_beta_
+makecli --context test event notification list --app expense_app_beta_ --status BLOCKED,PROCESS_BLOCKED
+makecli --context test event notification get <notification-id> --app expense_app_beta_
+makecli --context test event notification get <notification-id> --app expense_app_beta_ --include-payload
+makecli --context test event notification retry <notification-id> --app expense_app_beta_ \
+  --expected-attempt-count 3 --reason '接收端已恢复'
+```
+
+`--app` 使用目标环境的实际 App key。`--context` 选择 Make 后端，`--profile` 选择凭证。列表每页默认 20 条，支持 `--page` 和 `--size`。输出沿用 `--output auto|table|json`。
+
+事件目录要求事件组管理权限。查询事件组和通知要求查看事件与回调权限。通知详情默认展示投递状态及发送尝试，使用 `--include-payload` 可额外请求冻结的请求正文及可用的响应预览，由服务端校验权限。
+
+人工重试要求人工重试通知权限。对照详情中的 `attemptCount` 或 `processAttemptCount`，为 `BLOCKED` 指定 `--expected-attempt-count`，为 `PROCESS_BLOCKED` 指定 `--expected-process-attempt-count`。收到 `EVENT_RETRY_CONFLICT` 时，重新查询详情并确认当前状态。重试安排成功后，可用原通知 ID 查询实际投递结果。
+
+#### 创建、修改和删除事件组
+
+`subscription.json` 示例
+
+```json
+{
+  "name": "巡店提醒",
+  "callback": {"url": "https://receiver.example/events"},
+  "eventSubscriptions": [
+    {"entityKey": "visit", "eventTypes": ["make.record.created"]}
+  ]
+}
+```
+
+```bash
+makecli --context test event subscription create --app expense_app_beta_ --json subscription.json
+makecli --context test event subscription update <subscription-id> --app expense_app_beta_ \
+  --expected-version 1 --json changes.json
+makecli --context test event subscription delete <subscription-id> --app expense_app_beta_ \
+  --expected-version 2
+```
+
+创建时会提示隐藏输入 Verification Token，加 `--encrypt` 同时输入 Encrypt Key。修改凭据可用 `--rotate-token` 或 `--rotate-encrypt-key`，关闭加密可用 `--disable-encryption`。脚本可加 `--from-stdin`，从标准输入读取包含 `verificationToken` 和可选 `encryptKey` 的 JSON 对象。修改时可只输入要轮换的字段，传入 `"encryptKey": null` 可关闭加密。创建或修改回调凭据需要当前应用的 `secret.variable.write`，回调地址由 Make 验证。
+
+`changes.json` 只填写要修改的字段。`eventSubscriptions` 按清单替换，移除对象时用 `--confirm-removed <对象key>` 确认实际移除的对象，多个 key 用逗号分隔。修改和删除使用详情中的 `configVersion`，删除时输入事件组 ID 确认，脚本可用 `--yes/-y`。创建和修改可显式指定 `--client-request-id`，也可使用发起请求前写到 stderr 的自动生成 ID。结果不明时，使用同一 ID 和原参数重试。
+
 ### 列出 App
 ```bash
 # 终端里默认表格输出；被管道 / 脚本 / AI Agent 调用时自动切为 JSON

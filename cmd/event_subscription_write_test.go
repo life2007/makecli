@@ -1,0 +1,255 @@
+/**
+ * [INPUT]: 依赖 event_subscription_write.go、cmd 的测试辅助和 net/http/httptest
+ * [OUTPUT]: 覆盖事件组写入请求、凭据脱敏、版本冲突与删除确认
+ * [POS]: cmd/event subscription 写命令的 CLI 到 HTTP 契约测试
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+
+package cmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func eventConfigFile(t *testing.T, data string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "subscription.json")
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestEventSubscriptionWrites(t *testing.T) {
+	token := strings.Repeat("T", 32)
+	key := strings.Repeat("K", 32)
+	for _, tt := range []struct {
+		name, target, config, input, request, response string
+		args, want                                     []string
+	}{
+		{
+			name: "create", target: "CreateResource",
+			args:     []string{"create", "--from-stdin", "--client-request-id", "create-1"},
+			config:   `{"name":"巡店提醒","callback":{"url":"https://receiver.example/events"},"eventSubscriptions":[{"entityKey":"visit","eventTypes":["make.record.created"]}]}`,
+			input:    `{"verificationToken":"` + token + `","encryptKey":"` + key + `"}`,
+			request:  `{"appKey":"demo_beta_","clientRequestId":"create-1","schema":"1.0","name":"巡店提醒","callback":{"url":"https://receiver.example/events","verificationToken":"` + token + `","encryptKey":"` + key + `"},"eventSubscriptions":[{"entityKey":"visit","eventTypes":["make.record.created"]}]}`,
+			response: `{"code":200,"data":{"subscriptionId":"sub-1","configVersion":"1"}}`,
+			want:     []string{`"subscriptionId": "sub-1"`, `"configVersion": "1"`},
+		},
+		{
+			name: "update explicit removal", target: "UpdateResource",
+			args:     []string{"update", "sub-1", "--expected-version", "9007199254740993", "--confirm-removed", "visit", "--client-request-id", "update-1"},
+			config:   `{"name":"巡店提醒（更新）","eventSubscriptions":[]}`,
+			request:  `{"appKey":"demo_beta_","subscriptionId":"sub-1","expectedVersion":"9007199254740993","clientRequestId":"update-1","changes":{"name":"巡店提醒（更新）","eventSubscriptions":[]},"confirmRemoved":["visit"]}`,
+			response: `{"code":200,"data":{"subscriptionId":"sub-1","configVersion":"9007199254740994"}}`,
+			want:     []string{`"configVersion": "9007199254740994"`},
+		},
+		{
+			name: "update credentials only", target: "UpdateResource",
+			args:     []string{"update", "sub-1", "--expected-version", "1", "--from-stdin", "--client-request-id", "update-secrets-1"},
+			input:    `{"verificationToken":"` + token + `","encryptKey":null}`,
+			request:  `{"appKey":"demo_beta_","subscriptionId":"sub-1","expectedVersion":"1","clientRequestId":"update-secrets-1","changes":{"callback":{"verificationToken":"` + token + `","encryptKey":null}}}`,
+			response: `{"code":200,"data":{"subscriptionId":"sub-1","configVersion":"2"}}`,
+			want:     []string{`"configVersion": "2"`},
+		},
+		{
+			name: "delete", target: "DeleteResource",
+			args:     []string{"delete", "sub-1", "--expected-version", "2", "-y"},
+			request:  `{"appKey":"demo_beta_","subscriptionId":"sub-1","expectedVersion":"2"}`,
+			response: `{"code":200,"data":{"subscriptionId":"sub-1","configVersion":"3","deleted":true}}`,
+			want:     []string{`"subscriptionId": "sub-1"`, `"deleted": true`, `"configVersion": "3"`},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.Method != http.MethodPost || r.URL.Path != "/api/make/change/v1/subscription" ||
+					r.Header.Get("X-Make-Target") != "MakeService."+tt.target || r.Header.Get("X-Make-App-Key") != "demo_beta_" {
+					t.Error("unexpected subscription route or application scope")
+				}
+				var got, want any
+				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+					t.Error(err)
+				}
+				if err := json.Unmarshal([]byte(tt.request), &want); err != nil {
+					t.Error(err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Error("subscription request differs from the expected fields or values")
+				}
+				_, _ = io.WriteString(w, tt.response)
+			}))
+			defer srv.Close()
+			root := agentCreateTestRoot(t, srv.URL)
+			root.AddCommand(newEventCmd())
+			root.SetIn(strings.NewReader(tt.input))
+			args := append([]string{"event", "subscription"}, tt.args...)
+			args = append(args, "--app", "demo_beta_", "--output", "json")
+			if tt.config != "" {
+				args = append(args, "--json", eventConfigFile(t, tt.config))
+			}
+			root.SetArgs(args)
+			var err error
+			out := captureStdout(t, func() { err = root.Execute() })
+			if err != nil || calls.Load() != 1 {
+				t.Fatalf("expected one write, calls = %d, err = %v", calls.Load(), err)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing %q in output: %s", want, out)
+				}
+			}
+			if strings.Contains(out, token) || strings.Contains(out, key) {
+				t.Error("credentials leaked into the receipt")
+			}
+		})
+	}
+}
+
+func TestEventSubscriptionWriteLocalChecks(t *testing.T) {
+	for _, tt := range []struct {
+		name, config, want string
+		args               []string
+	}{
+		{"delete confirmation", "", "confirmation", []string{"delete", "sub-1", "--expected-version", "2"}},
+		{"version", "", "--expected-version", []string{"delete", "sub-1", "--expected-version", "0", "-y"}},
+		{"config excludes credentials", `{"callback":{"url":"https://receiver.example/events","verificationToken":"should-not-appear"}}`, "verificationToken", []string{"create", "--from-stdin"}},
+		{"empty update", `{}`, "at least one change", []string{"update", "sub-1", "--expected-version", "1"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(http.StatusInternalServerError)
+			}))
+			defer srv.Close()
+			root := agentCreateTestRoot(t, srv.URL)
+			root.AddCommand(newEventCmd())
+			args := append(append([]string{"event", "subscription"}, tt.args...), "--app", "demo")
+			if tt.config != "" {
+				args = append(args, "--json", eventConfigFile(t, tt.config))
+			}
+			root.SetArgs(args)
+			err := root.Execute()
+			if err == nil || calls.Load() != 0 || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "should-not-appear") {
+				t.Errorf("expected a local error containing %q with no requests, got %v (requests: %d)", tt.want, err, calls.Load())
+			}
+		})
+	}
+}
+
+func TestEventSubscriptionWriteErrorsPreserveCodesAndHideCredentials(t *testing.T) {
+	token := strings.Repeat("V", 32)
+	key := strings.Repeat("E", 32)
+	for _, tt := range []struct {
+		name, code, verb, input, config string
+		status                          int
+	}{
+		{"secret denied", "EVENT_CALLBACK_SECRET_WRITE_FORBIDDEN", "create",
+			`{"verificationToken":"` + token + `","encryptKey":"` + key + `"}`,
+			`{"callback":{"url":"https://receiver.example/events"},"eventSubscriptions":[{"entityKey":"visit","eventTypes":["make.record.created"]}]}`, 403},
+		{"result unknown", "EVENT_RESULT_UNKNOWN", "update", "", `{"name":"test"}`, 503},
+		{"version conflict", "VERSION_CONFLICT", "update", "", `{"name":"test"}`, 409},
+		{"removal confirmation", "REMOVAL_CONFIRMATION_REQUIRED", "update", "", `{"eventSubscriptions":[]}`, 409},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			requestID := make(chan string, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct{ ClientRequestID string }
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+				}
+				select {
+				case requestID <- req.ClientRequestID:
+				default:
+					t.Error("unexpected second write")
+				}
+				w.WriteHeader(tt.status)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"code": tt.status, "msg": "request rejected " + tt.input,
+					"data": map[string]string{"errorCode": tt.code},
+				})
+			}))
+			defer srv.Close()
+			root := agentCreateTestRoot(t, srv.URL)
+			root.AddCommand(newEventCmd())
+			root.SetIn(strings.NewReader(tt.input))
+			args := []string{"event", "subscription", tt.verb, "--app", "demo", "--json", eventConfigFile(t, tt.config), "--output", "json"}
+			if tt.verb == "create" {
+				args = append(args, "--from-stdin")
+			} else {
+				args = append(args, "sub-1", "--expected-version", "1")
+			}
+			root.SetArgs(args)
+			oldDebug := DebugMode
+			DebugMode = true
+			t.Cleanup(func() { DebugMode = oldDebug })
+			var err error
+			var out string
+			debug := captureStderr(t, func() {
+				out = captureStdout(t, func() { err = root.Execute() })
+			})
+			if err == nil || !strings.Contains(err.Error(), tt.code) || out != "" {
+				t.Fatalf("expected %s on stderr, got err=%v and stdout=%q", tt.code, err, out)
+			}
+			if strings.Contains(err.Error()+debug, token) || strings.Contains(err.Error()+debug, key) {
+				t.Error("credentials leaked through error or debug output")
+			}
+			if tt.name == "secret denied" && !strings.Contains(err.Error(), "secret.variable.write") {
+				t.Error("missing required Secret permission hint")
+			}
+			select {
+			case id := <-requestID:
+				if id == "" || (tt.name == "result unknown" && !strings.Contains(err.Error(), id)) {
+					t.Error("expected the generated client request ID in the write and its uncertain receipt")
+				}
+			default:
+				t.Error("expected one server request")
+			}
+		})
+	}
+}
+
+func TestEventSubscriptionGeneratedRequestIDIsReported(t *testing.T) {
+	requestID := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			RequestID string `json:"clientRequestId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		requestID <- body.RequestID
+		_, _ = io.WriteString(w, `{"code":200,"data":{"subscriptionId":"sub-1","configVersion":"2"}}`)
+	}))
+	defer srv.Close()
+	root := agentCreateTestRoot(t, srv.URL)
+	root.AddCommand(newEventCmd())
+	var stderr bytes.Buffer
+	root.SetErr(&stderr)
+	root.SetOut(io.Discard)
+	root.SetArgs([]string{"event", "subscription", "update", "sub-1", "--app", "demo",
+		"--expected-version", "1", "--json", eventConfigFile(t, `{"name":"new name"}`), "--output", "json"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case id := <-requestID:
+		if id == "" || !strings.Contains(stderr.String(), id) {
+			t.Error("the generated client request ID must be available in diagnostics")
+		}
+	default:
+		t.Error("expected the update request")
+	}
+}
