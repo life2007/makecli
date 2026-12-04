@@ -127,7 +127,8 @@ func TestEventSubscriptionWriteLocalChecks(t *testing.T) {
 	}{
 		{"delete confirmation", "", "confirmation", []string{"delete", "sub-1", "--expected-version", "2"}},
 		{"version", "", "--expected-version", []string{"delete", "sub-1", "--expected-version", "0", "-y"}},
-		{"config excludes credentials", `{"callback":{"url":"https://receiver.example/events","verificationToken":"should-not-appear"}}`, "verificationToken", []string{"create", "--from-stdin"}},
+		{"create requires role", `{}`, `required flag(s) "appRole" not set`, []string{"create", "--from-stdin"}},
+		{"config excludes credentials", `{"callback":{"url":"https://receiver.example/events","verificationToken":"should-not-appear"}}`, "verificationToken", []string{"create", "--appRole", "prod", "--from-stdin"}},
 		{"empty update", `{}`, "at least one change", []string{"update", "sub-1", "--expected-version", "1"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -193,7 +194,7 @@ func TestEventSubscriptionWriteErrorsPreserveCodesAndHideCredentials(t *testing.
 			root.SetIn(strings.NewReader(tt.input))
 			args := []string{"event", "subscription", tt.verb, "--app", "demo", "--json", eventConfigFile(t, tt.config), "--output", "json"}
 			if tt.verb == "create" {
-				args = append(args, "--from-stdin")
+				args = append(args, "--appRole", "prod", "--from-stdin")
 			} else {
 				args = append(args, "sub-1", "--expected-version", "1")
 			}

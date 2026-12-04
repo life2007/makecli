@@ -169,8 +169,8 @@ func TestEventCatalogHelpExplainsRecordEvents(t *testing.T) {
 	}
 }
 
-func TestEventSubscriptionUsesProjectAppAndDefaultsToProd(t *testing.T) {
-	enterAppDir(t, "demo")
+func TestEventSubscriptionUsesExplicitAppAndDefaultsToProd(t *testing.T) {
+	enterAppDir(t, "other_app")
 	var metaCalls, changeCalls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if respondEventTestApp(t, w, r) {
@@ -183,7 +183,7 @@ func TestEventSubscriptionUsesProjectAppAndDefaultsToProd(t *testing.T) {
 			t.Error(err)
 		}
 		if r.URL.Path != "/api/make/change/v1/subscription" || r.Header.Get("X-Make-App-Key") != "demo" || req.AppKey != "demo" || req.SubscriptionID != "sub-1" {
-			t.Errorf("expected the subscription in the project App's Prod environment, got %+v", req)
+			t.Errorf("expected the subscription in the requested App's Prod environment, got %+v", req)
 		}
 		_, _ = io.WriteString(w, `{"code":200,"data":{"appKey":"demo","subscriptionId":"sub-1"}}`)
 	}))
@@ -191,7 +191,7 @@ func TestEventSubscriptionUsesProjectAppAndDefaultsToProd(t *testing.T) {
 	root := agentCreateTestRoot(t, srv.URL)
 	root.AddCommand(newEventCmd())
 	root.SetOut(io.Discard)
-	root.SetArgs([]string{"event", "subscription", "get", "sub-1"})
+	root.SetArgs([]string{"event", "subscription", "get", "sub-1", "--app", "demo"})
 	if err := root.Execute(); err != nil || metaCalls.Load() != 1 || changeCalls.Load() != 1 {
 		t.Fatalf("expected one metadata lookup and one subscription read, got %d and %d, error %v", metaCalls.Load(), changeCalls.Load(), err)
 	}
@@ -202,13 +202,13 @@ func TestEventAppRoleRejectsUnresolvedTargets(t *testing.T) {
 		name, metaResponse, want string
 		flags                    []string
 	}{
-		{"outside project", "", "use --app", nil},
+		{"app omitted in project", "", `required flag(s) "app" not set`, nil},
 		{"unsupported role", "", "--appRole must be beta or prod", []string{"--app", "demo", "--appRole", "production"}},
 		{"no beta pairing", `{"code":200,"data":{"key":"demo"}}`, "has no beta environment", []string{"--app", "demo", "--appRole", "beta"}},
 		{"direct beta key", `{"code":200,"data":{"key":"demo_beta_","meta":{"appRole":"beta","pairAppKey":"demo"}}}`, "main App key", []string{"--app", "demo_beta_"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			chdir(t, t.TempDir())
+			enterAppDir(t, "demo")
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if tt.metaResponse == "" || r.URL.Path != "/api/make/meta/v1/app" {
 					t.Errorf("unexpected request while resolving app: %s", r.URL.Path)

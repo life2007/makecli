@@ -32,8 +32,8 @@ type eventSubscriptionWriteOptions struct {
 	disableEncryption bool
 }
 
-func (o *eventSubscriptionWriteOptions) addFlags(cmd *cobra.Command) {
-	o.eventOptions.addFlags(cmd)
+func (o *eventSubscriptionWriteOptions) addFlags(cmd *cobra.Command, defaultRole string) {
+	o.eventOptions.addFlags(cmd, defaultRole)
 	cmd.Flags().StringVar(&o.file, "json", "", "path to a JSON configuration file")
 	cmd.Flags().StringVar(&o.requestID, "client-request-id", "", "idempotency key (generated when omitted)")
 	cmd.Flags().BoolVar(&o.fromStdin, "from-stdin", false, "read a JSON object with verificationToken and/or encryptKey from stdin")
@@ -43,7 +43,8 @@ func newEventSubscriptionCreateCmd() *cobra.Command {
 	var opts eventSubscriptionWriteOptions
 	cmd := &cobra.Command{
 		Use: "create", Short: "Create an event subscription", Args: cobra.NoArgs, SilenceUsage: true,
-		Example: "  makecli event subscription create --app visit_app --json subscription.json",
+		Long:    "Create an event subscription. Specify the target app environment with --appRole beta or --appRole prod.",
+		Example: "  makecli event subscription create --app visit_app --appRole prod --json subscription.json",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			appKey, client, output, err := opts.target()
 			if err != nil {
@@ -71,7 +72,8 @@ func newEventSubscriptionCreateCmd() *cobra.Command {
 			return writeEventSubscriptionReceipt(cmd.OutOrStdout(), output, "created", receipt)
 		},
 	}
-	opts.addFlags(cmd)
+	opts.addFlags(cmd, "")
+	_ = cmd.MarkFlagRequired("appRole")
 	_ = cmd.MarkFlagRequired("json")
 	cmd.Flags().BoolVar(&opts.rotateEncryptKey, "encrypt", false, "prompt for an Encrypt Key as well as the Verification Token")
 	cmd.MarkFlagsMutuallyExclusive("encrypt", "from-stdin")
@@ -84,6 +86,7 @@ func newEventSubscriptionUpdateCmd() *cobra.Command {
 	var removed []string
 	cmd := &cobra.Command{
 		Use: "update <subscription-id>", Short: "Update an event subscription", Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Long:    "Update selected subscription fields. When setting eventSubscriptions, supply the complete desired list. Use --confirm-removed to confirm each removed object.",
 		Example: "  makecli event subscription update <subscription-id> --app visit_app --expected-version 1 --json changes.json",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := checkEventExpectedVersion(version); err != nil {
@@ -115,7 +118,7 @@ func newEventSubscriptionUpdateCmd() *cobra.Command {
 			return writeEventSubscriptionReceipt(cmd.OutOrStdout(), output, "updated", receipt)
 		},
 	}
-	opts.addFlags(cmd)
+	opts.addFlags(cmd, api.RoleProd)
 	addEventExpectedVersionFlag(cmd, &version)
 	cmd.Flags().StringSliceVar(&removed, "confirm-removed", nil, "confirm the object keys removed by this update")
 	cmd.Flags().BoolVar(&opts.rotateToken, "rotate-token", false, "prompt for a new Verification Token")
@@ -159,7 +162,7 @@ func newEventSubscriptionDeleteCmd() *cobra.Command {
 			return writeEventSubscriptionReceipt(cmd.OutOrStdout(), output, "deleted", receipt)
 		},
 	}
-	opts.addFlags(cmd)
+	opts.addFlags(cmd, api.RoleProd)
 	addEventExpectedVersionFlag(cmd, &version)
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "skip the deletion confirmation prompt")
 	return cmd

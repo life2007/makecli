@@ -263,7 +263,7 @@ makecli agent delete invoice_agent --app invoice_app --yes --output json
 
 ### 事件与回调
 
-订阅应用对象的记录变更，并把通知发送到指定的 HTTPS 接收地址。`--app` 指定主应用的 key。在应用项目根目录运行时，可以省略 `--app`，命令从 `apps/dsl/app.yaml` 读取。事件命令默认操作 Prod 环境，`--appRole` 可选择 `beta` 或 `prod`。
+订阅应用对象的记录变更，并把通知发送到指定的 HTTPS 接收地址。每条事件命令用 `--app` 指定主应用的 key。创建事件组时用 `--appRole beta` 或 `--appRole prod` 指定应用环境。其他事件命令默认操作 Prod 环境，可用 `--appRole beta` 选择 Beta。
 
 #### 查看可订阅的事件
 
@@ -299,7 +299,7 @@ makecli event subscription get <subscription-id> --app visit_app
 ```
 
 ```bash
-makecli event subscription create --app visit_app --json subscription.json
+makecli event subscription create --app visit_app --appRole prod --json subscription.json
 makecli event subscription update <subscription-id> --app visit_app \
   --expected-version 1 --json changes.json
 makecli event subscription delete <subscription-id> --app visit_app \
@@ -307,6 +307,8 @@ makecli event subscription delete <subscription-id> --app visit_app \
 ```
 
 创建时按提示输入 Verification Token，启用加密时用 `--encrypt` 同时输入 Encrypt Key。`changes.json` 只写需要修改的字段，例如 `{"name":"巡店提醒（更新）"}`。修改和删除使用详情返回的 `configVersion`。删除时按提示输入事件组 ID 确认。
+
+修改订阅范围时，`eventSubscriptions` 会整体替换当前订阅清单，请填写要保留和新增的全部对象及事件。移除整个对象时，用 `--confirm-removed` 指定该对象的 key，多个 key 用逗号分隔。
 
 #### 查看投递记录
 

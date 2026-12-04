@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 cmd/client、cmd/output、internal/api、Cobra 和 tablewriter
  * [OUTPUT]: 提供 event 命令组、目录和事件组查询、共享输出与分页
- * [POS]: cmd/ 的事件与回调入口，从 --app 或项目清单读取主应用，按 --appRole 选择环境
+ * [POS]: cmd/ 的事件与回调入口，要求 --app 指定主应用，按 --appRole 选择环境
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
@@ -47,9 +47,10 @@ type eventOptions struct {
 	appKey, appRole, output string
 }
 
-func (o *eventOptions) addFlags(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&o.appKey, "app", "", "main App key (defaults to apps/dsl/app.yaml)")
-	cmd.Flags().StringVar(&o.appRole, "appRole", api.RoleProd, "target app role: beta | prod")
+func (o *eventOptions) addFlags(cmd *cobra.Command, defaultRole string) {
+	cmd.Flags().StringVar(&o.appKey, "app", "", "main App key (required)")
+	_ = cmd.MarkFlagRequired("app")
+	cmd.Flags().StringVar(&o.appRole, "appRole", defaultRole, "target app role: beta | prod")
 	addOutputFlag(cmd, &o.output)
 }
 
@@ -61,18 +62,11 @@ func (o eventOptions) target() (string, *api.Client, string, error) {
 	if err != nil {
 		return "", nil, "", err
 	}
-	appKey := o.appKey
-	if appKey == "" {
-		appKey, err = appKeyFromManifest(appDSLPath)
-		if err != nil {
-			return "", nil, "", fmt.Errorf("read app identity: %w; use --app <appKey> or run from the app project root", err)
-		}
-	}
-	if err := validAgentAppKey(appKey); err != nil {
+	if err := validAgentAppKey(o.appKey); err != nil {
 		return "", nil, "", err
 	}
 	client, err := newClientFromProfile()
-	return appKey, client, output, err
+	return o.appKey, client, output, err
 }
 
 func (o eventOptions) client(ctx context.Context) (string, *api.Client, string, error) {
@@ -91,7 +85,7 @@ type eventListOptions struct {
 }
 
 func (o *eventListOptions) addFlags(cmd *cobra.Command) {
-	o.eventOptions.addFlags(cmd)
+	o.eventOptions.addFlags(cmd, api.RoleProd)
 	cmd.Flags().IntVar(&o.page, "page", 1, "page number to fetch (starts from 1)")
 	cmd.Flags().IntVar(&o.size, "size", 20, "number of results per page (1–100)")
 }
@@ -146,7 +140,7 @@ func newEventCatalogListCmd() *cobra.Command {
 			return err
 		},
 	}
-	opts.addFlags(cmd)
+	opts.addFlags(cmd, api.RoleProd)
 	return cmd
 }
 
@@ -225,7 +219,7 @@ func newEventSubscriptionGetCmd() *cobra.Command {
 			return writeEventTable(w, []any{"OBJECT KEY", "EVENTS", "PENDING", "BLOCKED NOTIFICATION"}, rows)
 		},
 	}
-	opts.addFlags(cmd)
+	opts.addFlags(cmd, api.RoleProd)
 	return cmd
 }
 
