@@ -52,30 +52,7 @@ func newEventSubscriptionCreateCmd() *cobra.Command {
 		Long:    "Create an event subscription. Specify the target app environment with --appRole beta or --appRole prod." + eventSubscriptionRetryHelp,
 		Example: "  makecli event subscription create --app visit_app --appRole prod --json subscription.json",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			appKey, client, output, err := opts.target()
-			if err != nil {
-				return err
-			}
-			requestID, err := eventClientRequestID(opts.requestID)
-			if err != nil {
-				return err
-			}
-			config, err := opts.changes(cmd, true)
-			if err != nil {
-				return err
-			}
-			appKey, err = client.ResolveEventAppKey(cmd.Context(), appKey, opts.appRole)
-			if err != nil {
-				return err
-			}
-			if err := opts.reportGeneratedID(cmd.ErrOrStderr(), requestID); err != nil {
-				return err
-			}
-			receipt, err := client.CreateEventSubscription(cmd.Context(), appKey, requestID, config)
-			if err != nil {
-				return fmt.Errorf("%w (--client-request-id %s)", err, requestID)
-			}
-			return writeEventSubscriptionReceipt(cmd.OutOrStdout(), output, "created", receipt)
+			return opts.write(cmd, nil)
 		},
 	}
 	opts.addFlags(cmd, "")
@@ -99,30 +76,7 @@ func newEventSubscriptionUpdateCmd() *cobra.Command {
 			if err := checkEventExpectedVersion(version); err != nil {
 				return err
 			}
-			appKey, client, output, err := opts.target()
-			if err != nil {
-				return err
-			}
-			requestID, err := eventClientRequestID(opts.requestID)
-			if err != nil {
-				return err
-			}
-			changes, err := opts.changes(cmd, false)
-			if err != nil {
-				return err
-			}
-			appKey, err = client.ResolveEventAppKey(cmd.Context(), appKey, opts.appRole)
-			if err != nil {
-				return err
-			}
-			if err := opts.reportGeneratedID(cmd.ErrOrStderr(), requestID); err != nil {
-				return err
-			}
-			receipt, err := client.UpdateEventSubscription(cmd.Context(), appKey, args[0], version, requestID, changes, removed)
-			if err != nil {
-				return fmt.Errorf("%w (--client-request-id %s)", err, requestID)
-			}
-			return writeEventSubscriptionReceipt(cmd.OutOrStdout(), output, "updated", receipt)
+			return opts.write(cmd, &eventSubscriptionEdit{id: args[0], version: version, removed: removed})
 		},
 	}
 	opts.addFlags(cmd, api.RoleProd)
@@ -135,6 +89,48 @@ func newEventSubscriptionUpdateCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("rotate-encrypt-key", "from-stdin")
 	cmd.MarkFlagsMutuallyExclusive("rotate-encrypt-key", "disable-encryption")
 	return cmd
+}
+
+type eventSubscriptionEdit struct {
+	id, version string
+	removed     []string
+}
+
+func (o eventSubscriptionWriteOptions) write(cmd *cobra.Command, edit *eventSubscriptionEdit) error {
+	appKey, client, output, err := o.target()
+	if err != nil {
+		return err
+	}
+	requestID, err := eventClientRequestID(o.requestID, cmd.Flags().Changed("client-request-id"))
+	if err != nil {
+		return err
+	}
+	changes, err := o.changes(cmd, edit == nil)
+	if err != nil {
+		return err
+	}
+	ctx := cmd.Context()
+	appKey, err = client.ResolveEventAppKey(ctx, appKey, o.appRole)
+	if err != nil {
+		return err
+	}
+	if o.requestID == "" {
+		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Client request ID: %s\n", requestID); err != nil {
+			return err
+		}
+	}
+	var receipt *api.EventSubscriptionReceipt
+	action := "created"
+	if edit == nil {
+		receipt, err = client.CreateEventSubscription(ctx, appKey, requestID, changes)
+	} else {
+		action = "updated"
+		receipt, err = client.UpdateEventSubscription(ctx, appKey, edit.id, edit.version, requestID, changes, edit.removed)
+	}
+	if err != nil {
+		return fmt.Errorf("%w (--client-request-id %s)", err, requestID)
+	}
+	return writeEventSubscriptionReceipt(cmd.OutOrStdout(), output, action, receipt)
 }
 
 func newEventSubscriptionDeleteCmd() *cobra.Command {
@@ -188,8 +184,8 @@ func checkEventExpectedVersion(version string) error {
 	return nil
 }
 
-func eventClientRequestID(requestID string) (string, error) {
-	if requestID == "" {
+func eventClientRequestID(requestID string, supplied bool) (string, error) {
+	if !supplied {
 		return rand.Text(), nil
 	}
 	if strings.TrimSpace(requestID) == "" || len(utf16.Encode([]rune(requestID))) > 64 {
@@ -198,21 +194,13 @@ func eventClientRequestID(requestID string) (string, error) {
 	return requestID, nil
 }
 
-func (o eventSubscriptionWriteOptions) reportGeneratedID(w io.Writer, requestID string) error {
-	if o.requestID != "" {
-		return nil
-	}
-	_, err := fmt.Fprintf(w, "Client request ID: %s\n", requestID)
-	return err
-}
-
 func (o eventSubscriptionWriteOptions) changes(cmd *cobra.Command, create bool) (api.EventSubscriptionChanges, error) {
 	var file struct {
 		Name     *string `json:"name"`
 		Callback *struct {
 			URL *string `json:"url"`
 		} `json:"callback"`
-		EventSubscriptions *[]api.EventSubscriptionSelection `json:"eventSubscriptions"`
+		EventSubscriptions json.RawMessage `json:"eventSubscriptions"`
 	}
 	if o.file != "" {
 		input, err := os.Open(o.file)
@@ -228,14 +216,23 @@ func (o eventSubscriptionWriteOptions) changes(cmd *cobra.Command, create bool) 
 	if file.Callback != nil {
 		callback.URL = file.Callback.URL
 	}
-	if create && (callback.URL == nil || strings.TrimSpace(*callback.URL) == "" ||
-		file.EventSubscriptions == nil || len(*file.EventSubscriptions) == 0) {
+	changes := api.EventSubscriptionChanges{Name: file.Name}
+	var selections []api.EventSubscriptionSelection
+	if len(file.EventSubscriptions) != 0 {
+		if err := decodeEventWriteJSON(bytes.NewReader(file.EventSubscriptions), &selections); err != nil {
+			return api.EventSubscriptionChanges{}, fmt.Errorf("--json eventSubscriptions: %w", err)
+		}
+		if selections == nil {
+			return api.EventSubscriptionChanges{}, fmt.Errorf("eventSubscriptions must be an array; use [] to remove all objects")
+		}
+		changes.EventSubscriptions = &selections
+	}
+	if create && (callback.URL == nil || strings.TrimSpace(*callback.URL) == "" || len(selections) == 0) {
 		return api.EventSubscriptionChanges{}, fmt.Errorf("--json must provide callback.url and at least one eventSubscriptions entry")
 	}
 	if err := o.readCredentials(cmd, create, &callback); err != nil {
 		return api.EventSubscriptionChanges{}, err
 	}
-	changes := api.EventSubscriptionChanges{Name: file.Name, EventSubscriptions: file.EventSubscriptions}
 	if callback.URL != nil || callback.VerificationToken != nil || len(callback.EncryptKey) != 0 {
 		changes.Callback = &callback
 	}

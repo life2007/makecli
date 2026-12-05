@@ -675,12 +675,33 @@ func (c *Client) request(method, target, path string, body, result any) error {
 // requestContext shares authentication, tracing and decoding with existing requests,
 // while allowing log followers to cancel both task lookup and HTTP body reads.
 func (c *Client) requestContext(ctx context.Context, method, target, path string, body, result any) error {
+	raw, _, err := c.requestHTTP(ctx, method, target, path, body)
+	if err != nil {
+		return err
+	}
+	// Some API callers rely on the authentication sentinel before decoding their response type.
+	var probe struct {
+		Code    int    `json:"code"`
+		Message string `json:"msg"`
+	}
+	if json.Unmarshal(raw, &probe) == nil && probe.Code == authFailedCode {
+		return authFailedErr(probe.Code, probe.Message)
+	}
+	if err := json.Unmarshal(raw, result); err != nil {
+		return fmt.Errorf("无效的响应格式: %w", err)
+	}
+	return nil
+}
+
+// requestHTTP handles the shared wire request so callers can interpret both HTTP
+// and business status while retaining authentication, tracing and debug redaction.
+func (c *Client) requestHTTP(ctx context.Context, method, target, path string, body any) ([]byte, int, error) {
 	var data []byte
 	if body != nil {
 		var err error
 		data, err = json.Marshal(body)
 		if err != nil {
-			return fmt.Errorf("序列化请求失败: %w", err)
+			return nil, 0, fmt.Errorf("序列化请求失败: %w", err)
 		}
 	}
 
@@ -718,7 +739,7 @@ func (c *Client) requestContext(ctx context.Context, method, target, path string
 	fullURL := c.requestURL(path)
 	req, err := http.NewRequestWithContext(ctx, method, fullURL, payload)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	for _, h := range headers {
 		req.Header.Set(h[0], h[1])
@@ -729,30 +750,18 @@ func (c *Client) requestContext(ctx context.Context, method, target, path string
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("请求失败: %w", err)
+		return nil, 0, fmt.Errorf("请求失败: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return fmt.Errorf("读取响应失败: %w", err)
+		return nil, resp.StatusCode, fmt.Errorf("读取响应失败: %w", err)
 	}
 	if c.debug != nil {
 		c.debug.response(resp, raw)
 	}
-	// 鉴权失败是横切错误：轻量探针先读 code，命中鉴权码即抛 ErrAuthFailed 哨兵，
-	// 让 cmd 层统一翻译成 `makecli login` 引导，无需各方法各自识别。
-	var probe struct {
-		Code    int    `json:"code"`
-		Message string `json:"msg"`
-	}
-	if json.Unmarshal(raw, &probe) == nil && probe.Code == authFailedCode {
-		return authFailedErr(probe.Code, probe.Message)
-	}
-	if err := json.Unmarshal(raw, result); err != nil {
-		return fmt.Errorf("无效的响应格式: %w", err)
-	}
-	return nil
+	return raw, resp.StatusCode, nil
 }
 
 // post 是 do 的便捷包装，用于只需检查 code == 200 的写操作。

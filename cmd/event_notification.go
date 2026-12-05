@@ -9,6 +9,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -48,7 +49,7 @@ func newEventNotificationListCmd() *cobra.Command {
 				})
 			}
 			return writeEventList(w, "event notifications", page.Total,
-				[]any{"NOTIFICATION ID", "OBJECT", "EVENT", "RECORD ID", "SUBSCRIPTION", "STATUS", "EVENT TIME"}, rows)
+				[]string{"NOTIFICATION ID", "OBJECT", "EVENT", "RECORD ID", "SUBSCRIPTION", "STATUS", "EVENT TIME"}, rows)
 		},
 	}
 	opts.addFlags(cmd)
@@ -82,21 +83,9 @@ func newEventNotificationGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "get <notification-id>", Short: "Show delivery status and attempts for a notification", Args: cobra.ExactArgs(1), SilenceUsage: true,
 		Example: "  makecli event notification get <notification-id> --app visit_app",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			appKey, client, output, err := opts.client(cmd.Context())
-			if err != nil {
-				return err
-			}
-			notification, err := client.GetEventNotification(cmd.Context(), appKey, args[0], includePayload)
-			if err != nil {
-				return err
-			}
-			w := cmd.OutOrStdout()
-			if output == outputJSON {
-				return writeJSONTo(w, map[string]any{"data": notification})
-			}
-			return writeEventNotification(w, notification)
-		},
+		RunE: eventRead(&opts, func(ctx context.Context, client *api.Client, appKey string, args []string) (*api.EventNotification, error) {
+			return client.GetEventNotification(ctx, appKey, args[0], includePayload)
+		}, writeEventNotification),
 	}
 	opts.addFlags(cmd, api.RoleProd)
 	cmd.Flags().BoolVar(&includePayload, "include-payload", false, "include the stored request body and available response previews")

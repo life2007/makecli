@@ -17,6 +17,18 @@ import (
 	"testing"
 )
 
+func TestResolveEventAppKeyUsesHTTPStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, `{"code":200,"data":{"key":"demo","meta":{"appRole":"prod","pairAppKey":"preview"}}}`)
+	}))
+	defer srv.Close()
+	appKey, err := New(srv.URL, "test-access").ResolveEventAppKey(t.Context(), "demo", RoleBeta)
+	if err == nil || appKey != "" || !strings.Contains(err.Error(), "HTTP 503") {
+		t.Fatalf("expected HTTP 503 with no app key, got %q, %v", appKey, err)
+	}
+}
+
 func TestEventDebugRedactsCredentialHeaders(t *testing.T) {
 	const access = "event-test-bearer"
 	const cookie = "event-test-cookie"

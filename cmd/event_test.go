@@ -215,6 +215,8 @@ func TestEventAppRoleRejectsUnresolvedTargets(t *testing.T) {
 		{"app omitted in project", "", `required flag(s) "app" not set`, nil},
 		{"unsupported role", "", "--appRole must be beta or prod", []string{"--app", "demo", "--appRole", "production"}},
 		{"no beta pairing", `{"code":200,"data":{"key":"demo"}}`, "has no beta environment", []string{"--app", "demo", "--appRole", "beta"}},
+		{"self-paired beta", `{"code":200,"data":{"key":"demo","meta":{"appRole":"prod","pairAppKey":"demo"}}}`, "invalid Beta pairing", []string{"--app", "demo", "--appRole", "beta"}},
+		{"unknown role from Meta", `{"code":200,"data":{"key":"demo","meta":{"appRole":"unexpected"}}}`, "unexpected App role", []string{"--app", "demo"}},
 		{"direct beta key", `{"code":200,"data":{"key":"demo_beta_","meta":{"appRole":"beta","pairAppKey":"demo"}}}`, "main App key", []string{"--app", "demo_beta_"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -250,6 +252,10 @@ func TestEventErrorsDoNotProduceSuccessOutput(t *testing.T) {
 			[]string{"notification", "get", "notice-1", "--include-payload"}},
 		{"business failure", `{"code":503,"data":{"errorCode":"EVENT_DEPENDENCY_UNAVAILABLE"}}`, "EVENT_DEPENDENCY_UNAVAILABLE", 200,
 			[]string{"subscription", "list"}},
+		{"HTTP error with success body", `{"code":200,"data":{"appKey":"demo","notificationId":"notice-1"}}`, "HTTP 503", 503,
+			[]string{"notification", "get", "notice-1"}},
+		{"non-JSON gateway error", `Service unavailable`, "HTTP 502", 502,
+			[]string{"notification", "get", "notice-1"}},
 		{"bad reply", `{"code":200,"data":null}`, "无效的事件", 200,
 			[]string{"subscription", "get", "sub-1"}},
 		{"wrong app", `{"code":200,"data":{"appKey":"another_app","notificationId":"notice-1"}}`, "无效的事件通知响应", 200,
@@ -275,6 +281,17 @@ func TestEventErrorsDoNotProduceSuccessOutput(t *testing.T) {
 				t.Errorf("calls = %d, err = %v, stdout = %q; expected %s", calls.Load(), err, out, tt.want)
 			}
 		})
+	}
+}
+
+func TestEventTableEscapesLineBreaks(t *testing.T) {
+	var out bytes.Buffer
+	if err := writeEventTable(&out, []string{"NAME", "RECORD ID"}, [][]string{{"巡店\n提醒", "864691128455135241"}}); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	if len(lines) != 5 || !strings.Contains(lines[3], `巡店\n提醒`) || !strings.Contains(lines[3], "864691128455135241") {
+		t.Errorf("expected escaped text and the complete ID in one row, got %q", out.String())
 	}
 }
 

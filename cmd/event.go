@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 cmd/client、cmd/output、internal/api、Cobra 和 tablewriter
+ * [INPUT]: 依赖 cmd/client、cmd/output、事件表格、internal/api 和 Cobra
  * [OUTPUT]: 提供 event 命令组、目录和事件组查询、共享输出与分页
  * [POS]: cmd/ 的事件与回调入口，要求 --app 指定主应用，按 --appRole 选择环境
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -13,7 +13,6 @@ import (
 	"io"
 	"strings"
 
-	"github.com/olekukonko/tablewriter"
 	"github.com/qfeius/makecli/internal/api"
 	"github.com/spf13/cobra"
 )
@@ -78,6 +77,27 @@ func (o eventOptions) client(ctx context.Context) (string, *api.Client, string, 
 	return appKey, client, output, err
 }
 
+func eventRead[T any](opts *eventOptions,
+	fetch func(context.Context, *api.Client, string, []string) (*T, error), render func(io.Writer, *T) error,
+) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		ctx := cmd.Context()
+		appKey, client, output, err := opts.client(ctx)
+		if err != nil {
+			return err
+		}
+		result, err := fetch(ctx, client, appKey, args)
+		if err != nil {
+			return err
+		}
+		w := cmd.OutOrStdout()
+		if output == outputJSON {
+			return writeJSONTo(w, map[string]any{"data": result})
+		}
+		return render(w, result)
+	}
+}
+
 type eventListOptions struct {
 	eventOptions
 	page int
@@ -112,19 +132,9 @@ func newEventCatalogListCmd() *cobra.Command {
 		Use: "list", Short: "List subscribable objects and events", Args: cobra.NoArgs, SilenceUsage: true,
 		Long:    "List subscribable objects and events. Each row shows the events supported by that object.\n\n" + eventCatalogRecordEvents,
 		Example: "  makecli event catalog list --app visit_app",
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			appKey, client, output, err := opts.client(cmd.Context())
-			if err != nil {
-				return err
-			}
-			catalog, err := client.GetEventCatalog(cmd.Context(), appKey)
-			if err != nil {
-				return err
-			}
-			w := cmd.OutOrStdout()
-			if output == outputJSON {
-				return writeJSONTo(w, map[string]any{"data": catalog})
-			}
+		RunE: eventRead(&opts, func(ctx context.Context, client *api.Client, appKey string, _ []string) (*api.EventCatalog, error) {
+			return client.GetEventCatalog(ctx, appKey)
+		}, func(w io.Writer, catalog *api.EventCatalog) error {
 			if len(catalog.Objects) == 0 {
 				_, err := fmt.Fprintf(w, "No subscribable objects found in app %q (%s).\n", catalog.AppKey, opts.appRole)
 				return err
@@ -133,12 +143,12 @@ func newEventCatalogListCmd() *cobra.Command {
 			for _, object := range catalog.Objects {
 				rows = append(rows, []string{object.Key, object.Name, strings.Join(object.EventTypes, ", ")})
 			}
-			if err := writeEventTable(w, []any{"OBJECT KEY", "NAME", "EVENTS"}, rows); err != nil {
+			if err := writeEventTable(w, []string{"OBJECT KEY", "NAME", "EVENTS"}, rows); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(w, "\n%s\n", eventCatalogRecordEvents)
+			_, err := fmt.Fprintf(w, "\n%s\n", eventCatalogRecordEvents)
 			return err
-		},
+		}),
 	}
 	opts.addFlags(cmd, api.RoleProd)
 	return cmd
@@ -168,7 +178,7 @@ func newEventSubscriptionListCmd() *cobra.Command {
 				rows = append(rows, []string{item.ID, item.Name, fmt.Sprint(len(item.EventSubscriptions)), item.Callback.URL, item.UpdatedAt})
 			}
 			return writeEventList(w, "event subscriptions", page.Total,
-				[]any{"SUBSCRIPTION ID", "NAME", "OBJECTS", "CALLBACK URL", "UPDATED AT"}, rows)
+				[]string{"SUBSCRIPTION ID", "NAME", "OBJECTS", "CALLBACK URL", "UPDATED AT"}, rows)
 		},
 	}
 	opts.addFlags(cmd)
@@ -181,46 +191,35 @@ func newEventSubscriptionGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "get <subscription-id>", Short: "Show an event subscription", Args: cobra.ExactArgs(1), SilenceUsage: true,
 		Example: "  makecli event subscription get <subscription-id> --app visit_app",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			appKey, client, output, err := opts.client(cmd.Context())
-			if err != nil {
-				return err
-			}
-			subscription, err := client.GetEventSubscription(cmd.Context(), appKey, args[0])
-			if err != nil {
-				return err
-			}
-			w := cmd.OutOrStdout()
-			if output == outputJSON {
-				return writeJSONTo(w, map[string]any{"data": subscription})
-			}
-			if err := writeEventFields(w, [][2]string{
-				{"Subscription ID", subscription.ID}, {"Name", subscription.Name}, {"App", subscription.AppKey},
-				{"Callback URL", subscription.Callback.URL}, {"Encryption", fmt.Sprint(subscription.Callback.EncryptionEnabled)},
-				{"Config version", subscription.ConfigVersion}, {"Deleted", fmt.Sprint(subscription.Deleted)},
-				{"Updated at", subscription.UpdatedAt},
-			}); err != nil {
-				return err
-			}
-			rows := make([][]string, 0, len(subscription.EventSubscriptions))
-			for _, item := range subscription.EventSubscriptions {
-				pending, blocked := "", ""
-				if item.DeliverySummary != nil {
-					pending = fmt.Sprint(item.DeliverySummary.PendingCount)
-					if id := item.DeliverySummary.BlockedNotificationID; id != nil {
-						blocked = *id
-					}
-				}
-				rows = append(rows, []string{item.EntityKey, strings.Join(item.EventTypes, ", "), pending, blocked})
-			}
-			if len(rows) == 0 {
-				return nil
-			}
-			return writeEventTable(w, []any{"OBJECT KEY", "EVENTS", "PENDING", "BLOCKED NOTIFICATION"}, rows)
-		},
+		RunE: eventRead(&opts, func(ctx context.Context, client *api.Client, appKey string, args []string) (*api.EventSubscription, error) {
+			return client.GetEventSubscription(ctx, appKey, args[0])
+		}, writeEventSubscription),
 	}
 	opts.addFlags(cmd, api.RoleProd)
 	return cmd
+}
+
+func writeEventSubscription(w io.Writer, subscription *api.EventSubscription) error {
+	if err := writeEventFields(w, [][2]string{
+		{"Subscription ID", subscription.ID}, {"Name", subscription.Name}, {"App", subscription.AppKey},
+		{"Callback URL", subscription.Callback.URL}, {"Encryption", fmt.Sprint(subscription.Callback.EncryptionEnabled)},
+		{"Config version", subscription.ConfigVersion}, {"Deleted", fmt.Sprint(subscription.Deleted)},
+		{"Updated at", subscription.UpdatedAt},
+	}); err != nil || len(subscription.EventSubscriptions) == 0 {
+		return err
+	}
+	rows := make([][]string, 0, len(subscription.EventSubscriptions))
+	for _, item := range subscription.EventSubscriptions {
+		pending, blocked := "", ""
+		if summary := item.DeliverySummary; summary != nil {
+			pending = fmt.Sprint(summary.PendingCount)
+			if summary.BlockedNotificationID != nil {
+				blocked = *summary.BlockedNotificationID
+			}
+		}
+		rows = append(rows, []string{item.EntityKey, strings.Join(item.EventTypes, ", "), pending, blocked})
+	}
+	return writeEventTable(w, []string{"OBJECT KEY", "EVENTS", "PENDING", "BLOCKED NOTIFICATION"}, rows)
 }
 
 func writeEventPage(w io.Writer, data any, count int, page *api.EventPagination) error {
@@ -232,7 +231,7 @@ func writeEventPage(w io.Writer, data any, count int, page *api.EventPagination)
 	})
 }
 
-func writeEventList(w io.Writer, label string, total int64, headers []any, rows [][]string) error {
+func writeEventList(w io.Writer, label string, total int64, headers []string, rows [][]string) error {
 	if len(rows) == 0 {
 		_, err := fmt.Fprintf(w, "No %s found on this page.\n", label)
 		return err
@@ -244,21 +243,12 @@ func writeEventList(w io.Writer, label string, total int64, headers []any, rows 
 	return err
 }
 
-func writeEventTable(w io.Writer, headers []any, rows [][]string) error {
-	table := tablewriter.NewTable(w)
-	table.Header(headers...)
-	if err := table.Bulk(rows); err != nil {
-		return err
-	}
-	return table.Render()
-}
-
 func writeEventFields(w io.Writer, fields [][2]string) error {
 	for _, field := range fields {
 		if field[1] == "" {
 			continue
 		}
-		if _, err := fmt.Fprintf(w, "%-25s %s\n", field[0]+":", field[1]); err != nil {
+		if _, err := fmt.Fprintf(w, "%-25s %s\n", field[0]+":", eventDisplayText(field[1])); err != nil {
 			return err
 		}
 	}

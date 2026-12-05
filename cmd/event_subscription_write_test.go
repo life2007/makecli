@@ -153,6 +153,8 @@ func TestEventSubscriptionWriteLocalChecks(t *testing.T) {
 		{"create requires role", `{}`, `required flag(s) "appRole" not set`, []string{"create", "--from-stdin"}},
 		{"config excludes credentials", `{"callback":{"url":"https://receiver.example/events","verificationToken":"should-not-appear"}}`, "verificationToken", []string{"create", "--appRole", "prod", "--from-stdin"}},
 		{"empty update", `{}`, "at least one change", []string{"update", "sub-1", "--expected-version", "1"}},
+		{"null event scope", `{"name":"new name","eventSubscriptions":null}`, "eventSubscriptions", []string{"update", "sub-1", "--expected-version", "1"}},
+		{"empty replay ID", `{"name":"new name"}`, "--client-request-id", []string{"update", "sub-1", "--expected-version", "1", "--client-request-id", ""}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var calls atomic.Int32

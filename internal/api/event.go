@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Meta 的 App 配对信息、Client.ForApp、requestContext 和敏感请求调试脱敏
+ * [INPUT]: 依赖 Meta 的 App 配对信息、Client.ForApp、requestHTTP 和敏感请求调试脱敏
  * [OUTPUT]: 提供事件应用环境解析、事件目录、事件组、通知与人工重试的客户端方法
  * [POS]: internal/api 的 Change 管理接口，appKey 表达实际环境中的应用归属
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 const (
@@ -28,21 +29,26 @@ var errEventRedirect = errors.New("事件接口返回重定向，请检查 Make 
 
 // ResolveEventAppKey returns the selected environment's key for Change, which authorizes the actual App.
 func (c *Client) ResolveEventAppKey(ctx context.Context, key, role string) (string, error) {
-	app, err := c.eventClient().GetAppContext(ctx, key)
-	if errors.Is(err, errEventRedirect) {
-		return "", errEventRedirect
-	}
-	if err != nil {
+	var app App
+	if _, err := c.requestEvent(ctx, key, eventGetTarget, "/meta/v1/app", map[string]string{"key": key}, &app); err != nil {
 		return "", fmt.Errorf("resolve app %q: %w", key, err)
 	}
 	if app.Key != key {
 		return "", fmt.Errorf("unexpected App key in metadata for %q", key)
 	}
-	if app.Role() == RoleBeta {
+	switch app.Meta["appRole"] {
+	case nil, "", RoleProd:
+	case RoleBeta:
 		return "", fmt.Errorf("use the main App key and select Beta with --appRole beta")
+	default:
+		return "", fmt.Errorf("unexpected App role in metadata for %q", key)
 	}
 	if role == RoleBeta {
-		return app.KeyForEnv(EnvBeta)
+		pair, err := app.KeyForEnv(EnvBeta)
+		if err == nil && (pair == key || strings.TrimSpace(pair) != pair) {
+			return "", fmt.Errorf("invalid Beta pairing for App %q", key)
+		}
+		return pair, err
 	}
 	return app.Key, nil
 }
@@ -280,14 +286,25 @@ func (c *Client) requestEvent(ctx context.Context, appKey, target, path string, 
 		Pagination *EventPagination `json:"pagination"`
 	}
 	client := c.ForApp(appKey).eventClient()
-	if err := client.requestContext(ctx, http.MethodPost, target, path, body, &result); err != nil {
+	raw, status, err := client.requestHTTP(ctx, http.MethodPost, target, path, body)
+	if err != nil {
 		if errors.Is(err, errEventRedirect) {
 			return nil, errEventRedirect
 		}
 		return nil, err
 	}
+	parseErr := json.Unmarshal(raw, &result)
+	if status == http.StatusUnauthorized {
+		return nil, authFailedErr(status, result.Message)
+	}
+	if (status < 200 || status >= 300) && (parseErr != nil || result.Code == 0 || result.Code == http.StatusOK) {
+		return nil, fmt.Errorf("事件接口 HTTP %d", status)
+	}
+	if parseErr != nil {
+		return nil, fmt.Errorf("无效的响应格式: %w", parseErr)
+	}
 	switch result.Code {
-	case http.StatusUnauthorized:
+	case http.StatusUnauthorized, authFailedCode:
 		return nil, authFailedErr(result.Code, result.Message)
 	case http.StatusOK:
 	default:
