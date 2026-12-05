@@ -56,7 +56,7 @@ func newEventSubscriptionCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			requestID, err := eventClientRequestID(opts.requestID)
+			requestID, err := eventClientRequestID(opts.requestID, cmd.Flags().Changed("client-request-id"))
 			if err != nil {
 				return err
 			}
@@ -103,7 +103,7 @@ func newEventSubscriptionUpdateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			requestID, err := eventClientRequestID(opts.requestID)
+			requestID, err := eventClientRequestID(opts.requestID, cmd.Flags().Changed("client-request-id"))
 			if err != nil {
 				return err
 			}
@@ -188,8 +188,8 @@ func checkEventExpectedVersion(version string) error {
 	return nil
 }
 
-func eventClientRequestID(requestID string) (string, error) {
-	if requestID == "" {
+func eventClientRequestID(requestID string, supplied bool) (string, error) {
+	if !supplied {
 		return rand.Text(), nil
 	}
 	if strings.TrimSpace(requestID) == "" || len(utf16.Encode([]rune(requestID))) > 64 {
@@ -206,13 +206,28 @@ func (o eventSubscriptionWriteOptions) reportGeneratedID(w io.Writer, requestID 
 	return err
 }
 
+// An omitted scope leaves selections nil. Explicit values pass through strict decoding.
+type eventSubscriptionScopeInput struct {
+	selections *[]api.EventSubscriptionSelection
+}
+
+func (input *eventSubscriptionScopeInput) UnmarshalJSON(data []byte) error {
+	if err := decodeEventWriteJSON(bytes.NewReader(data), &input.selections); err != nil {
+		return err
+	}
+	if input.selections == nil {
+		return fmt.Errorf("eventSubscriptions must be an array. Use [] to remove all objects")
+	}
+	return nil
+}
+
 func (o eventSubscriptionWriteOptions) changes(cmd *cobra.Command, create bool) (api.EventSubscriptionChanges, error) {
 	var file struct {
 		Name     *string `json:"name"`
 		Callback *struct {
 			URL *string `json:"url"`
 		} `json:"callback"`
-		EventSubscriptions *[]api.EventSubscriptionSelection `json:"eventSubscriptions"`
+		EventSubscriptions eventSubscriptionScopeInput `json:"eventSubscriptions"`
 	}
 	if o.file != "" {
 		input, err := os.Open(o.file)
@@ -228,14 +243,15 @@ func (o eventSubscriptionWriteOptions) changes(cmd *cobra.Command, create bool) 
 	if file.Callback != nil {
 		callback.URL = file.Callback.URL
 	}
+	selections := file.EventSubscriptions.selections
 	if create && (callback.URL == nil || strings.TrimSpace(*callback.URL) == "" ||
-		file.EventSubscriptions == nil || len(*file.EventSubscriptions) == 0) {
+		selections == nil || len(*selections) == 0) {
 		return api.EventSubscriptionChanges{}, fmt.Errorf("--json must provide callback.url and at least one eventSubscriptions entry")
 	}
 	if err := o.readCredentials(cmd, create, &callback); err != nil {
 		return api.EventSubscriptionChanges{}, err
 	}
-	changes := api.EventSubscriptionChanges{Name: file.Name, EventSubscriptions: file.EventSubscriptions}
+	changes := api.EventSubscriptionChanges{Name: file.Name, EventSubscriptions: selections}
 	if callback.URL != nil || callback.VerificationToken != nil || len(callback.EncryptKey) != 0 {
 		changes.Callback = &callback
 	}

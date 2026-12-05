@@ -153,6 +153,14 @@ func TestEventSubscriptionWriteLocalChecks(t *testing.T) {
 		{"create requires role", `{}`, `required flag(s) "appRole" not set`, []string{"create", "--from-stdin"}},
 		{"config excludes credentials", `{"callback":{"url":"https://receiver.example/events","verificationToken":"should-not-appear"}}`, "verificationToken", []string{"create", "--appRole", "prod", "--from-stdin"}},
 		{"empty update", `{}`, "at least one change", []string{"update", "sub-1", "--expected-version", "1"}},
+		{"create empty request ID", `{"callback":{"url":"https://receiver.example/events"},"eventSubscriptions":[{"entityKey":"visit","eventTypes":["make.record.created"]}]}`,
+			"--client-request-id", []string{"create", "--appRole", "prod", "--from-stdin", "--client-request-id", ""}},
+		{"update empty request ID", `{"name":"new name"}`, "--client-request-id",
+			[]string{"update", "sub-1", "--expected-version", "1", "--client-request-id="}},
+		{"null event scope", `{"name":"new name","eventSubscriptions":null}`, "eventSubscriptions must be an array",
+			[]string{"update", "sub-1", "--expected-version", "1"}},
+		{"unknown event selection field", `{"eventSubscriptions":[{"entityKey":"visit","eventTypes":["make.record.created"],"extra":true}]}`, "unknown field",
+			[]string{"update", "sub-1", "--expected-version", "1"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -163,6 +171,7 @@ func TestEventSubscriptionWriteLocalChecks(t *testing.T) {
 			defer srv.Close()
 			root := agentCreateTestRoot(t, srv.URL)
 			root.AddCommand(newEventCmd())
+			root.SetIn(strings.NewReader(`{"verificationToken":"` + strings.Repeat("T", 32) + `"}`))
 			args := append(append([]string{"event", "subscription"}, tt.args...), "--app", "demo")
 			if tt.config != "" {
 				args = append(args, "--json", eventConfigFile(t, tt.config))
