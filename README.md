@@ -261,9 +261,51 @@ makecli agent delete invoice_agent --app invoice_app --yes --output json
 
 `--app` 必填，使用实际环境 App 的 key。软删除 Agent，保留历史记录。与 app delete 一致，默认要求输入 Agent key 确认，--yes/-y 跳过；非交互环境必须加 --yes。输出默认 auto，终端显示删除结果，管道输出 `key`、`appKey` 和 `deleted: true`。
 
-### 配置自动化
+### 创建自动化规则
 
-在订单达到指定金额时发送通知等需求，见 [使用自动化命令](docs/automation.md)。可独立校验、保存停用规则、启停并查询每次运行的结果。
+```bash
+# 校验大额采购订单提醒，不保存规则
+makecli automation validate -f purchase-alert.yaml --app purchasing --appRole prod
+
+# 创建规则，暂不启用
+makecli automation create -f purchase-alert.yaml --app purchasing --appRole prod
+```
+
+`-f` 接受 JSON 或 YAML，文件格式见[采购订单提醒示例](docs/automation.md)。`--appRole` 必填，选择要操作的应用角色；在应用项目内可省略 `--app`。校验不通过时返回具体字段和原因，退出码非零。
+
+### 查看和修改自动化规则
+
+```bash
+# 按名称查找采购规则
+makecli automation list --keyword 采购 --app purchasing --appRole prod
+
+# 导出完整定义，编辑 purchase-alert.json 中要修改的部分
+makecli automation get purchase_alert --app purchasing --appRole prod > purchase-alert.json
+makecli automation update purchase_alert -f purchase-alert.json --app purchasing --appRole prod
+```
+
+`list` 返回规则摘要；修改要用 `get` 返回的完整定义。`update` 替换定义但不改变启停状态。如果规则已启用，先查看命令列出的变更字段路径，确认后在同一条更新命令末尾加 `--confirm`。
+
+### 启用或停用自动化规则
+
+```bash
+# 开始监听新的采购订单
+makecli automation enable purchase_alert --app purchasing --appRole prod
+
+# 不再触发新执行，保留已有执行记录
+makecli automation disable purchase_alert --app purchasing --appRole prod
+```
+
+### 查询自动化执行记录
+
+```bash
+makecli automation run list --key purchase_alert --app purchasing --appRole prod
+
+# 查看一次执行的动作结果（将 10001 换成上一步返回的 runId）
+makecli automation run get 10001 --app purchasing --appRole prod
+```
+
+默认输出 JSON。`recordReady=false` 表示执行记录尚未就绪，可稍后用同一 `runId` 再查；就绪后从 `run.actionResults` 查看各动作的状态和失败原因。
 
 ### 列出 App
 
