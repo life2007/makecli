@@ -263,7 +263,7 @@ makecli agent delete invoice_agent --app invoice_app --yes --output json
 
 ### 事件与回调
 
-订阅应用对象的记录变更，并把通知发送到指定的 HTTPS 接收地址。每条事件命令用 `--app` 指定主应用的 key。创建事件组时用 `--appRole beta` 或 `--appRole prod` 指定应用环境。其他事件命令默认操作 Prod 环境，可用 `--appRole beta` 选择 Beta。
+订阅应用对象的记录变更，并把通知发送到指定的 HTTPS 接收地址。每条事件命令用 `--app` 指定主应用的 key。默认操作 Beta 环境；要操作生产环境，请在同一组命令中都加 `--appRole prod`。Beta 环境也会向配置的地址发送真实回调。
 
 #### 查看可订阅的事件
 
@@ -299,7 +299,7 @@ makecli event subscription get <subscription-id> --app visit_app
 ```
 
 ```bash
-makecli event subscription create --app visit_app --appRole prod --json subscription.json
+makecli event subscription create --app visit_app --json subscription.json
 makecli event subscription update <subscription-id> --app visit_app \
   --expected-version 1 --json changes.json
 makecli event subscription delete <subscription-id> --app visit_app \

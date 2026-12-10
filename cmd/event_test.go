@@ -143,7 +143,7 @@ func TestEventCommands(t *testing.T) {
 			defer srv.Close()
 			root := agentCreateTestRoot(t, srv.URL)
 			root.AddCommand(newEventCmd())
-			root.SetArgs(append(append([]string{"--context", "test", "event"}, tt.args...), "--app", "demo", "--appRole", "beta"))
+			root.SetArgs(append(append([]string{"--context", "test", "event"}, tt.args...), "--app", "demo"))
 			stubStdoutTerminal(t, false)
 			var err error
 			out := captureStdout(t, func() { err = root.Execute() })
@@ -179,7 +179,7 @@ func TestEventCatalogHelpExplainsRecordEvents(t *testing.T) {
 	}
 }
 
-func TestEventSubscriptionUsesExplicitAppAndDefaultsToProd(t *testing.T) {
+func TestEventSubscriptionUsesExplicitProdEnvironment(t *testing.T) {
 	enterAppDir(t, "other_app")
 	var metaCalls, changeCalls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -201,7 +201,7 @@ func TestEventSubscriptionUsesExplicitAppAndDefaultsToProd(t *testing.T) {
 	root := agentCreateTestRoot(t, srv.URL)
 	root.AddCommand(newEventCmd())
 	root.SetOut(io.Discard)
-	root.SetArgs([]string{"event", "subscription", "get", "sub-1", "--app", "demo"})
+	root.SetArgs([]string{"event", "subscription", "get", "sub-1", "--app", "demo", "--appRole", "prod"})
 	if err := root.Execute(); err != nil || metaCalls.Load() != 1 || changeCalls.Load() != 1 {
 		t.Fatalf("expected one metadata lookup and one subscription read, got %d and %d, error %v", metaCalls.Load(), changeCalls.Load(), err)
 	}
@@ -214,7 +214,7 @@ func TestEventAppRoleRejectsUnresolvedTargets(t *testing.T) {
 	}{
 		{"app omitted in project", "", `required flag(s) "app" not set`, nil},
 		{"unsupported role", "", "--appRole must be beta or prod", []string{"--app", "demo", "--appRole", "production"}},
-		{"no beta pairing", `{"code":200,"data":{"key":"demo"}}`, "has no beta environment", []string{"--app", "demo", "--appRole", "beta"}},
+		{"no beta pairing", `{"code":200,"data":{"key":"demo"}}`, "has no beta environment", []string{"--app", "demo"}},
 		{"direct beta key", `{"code":200,"data":{"key":"demo_beta_","meta":{"appRole":"beta","pairAppKey":"demo"}}}`, "main App key", []string{"--app", "demo_beta_"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -303,7 +303,7 @@ func TestEventDebugHidesFrozenPayloadAndPreview(t *testing.T) {
 	defer srv.Close()
 	root := agentCreateTestRoot(t, srv.URL)
 	root.AddCommand(newEventCmd())
-	root.SetArgs([]string{"event", "notification", "get", "notice-1", "--app", "demo", "--include-payload", "--output", "json"})
+	root.SetArgs([]string{"event", "notification", "get", "notice-1", "--app", "demo", "--appRole", "prod", "--include-payload", "--output", "json"})
 	oldDebug := DebugMode
 	DebugMode = true
 	t.Cleanup(func() { DebugMode = oldDebug })

@@ -98,7 +98,7 @@ func newEventNotificationGetCmd() *cobra.Command {
 			return writeEventNotification(w, notification)
 		},
 	}
-	opts.addFlags(cmd, api.RoleProd)
+	opts.addFlags(cmd)
 	cmd.Flags().BoolVar(&includePayload, "include-payload", false, "include the stored request body and available response previews")
 	return cmd
 }
@@ -143,7 +143,7 @@ func newEventNotificationRetryCmd() *cobra.Command {
 			return writeEventFields(w, [][2]string{{"Status", receipt.Status}, {"Next retry at", receipt.NextRetryAt}})
 		},
 	}
-	opts.addFlags(cmd, api.RoleProd)
+	opts.addFlags(cmd)
 	cmd.Flags().StringVar(&reason, "reason", "", "reason for the manual retry (required)")
 	_ = cmd.MarkFlagRequired("reason")
 	cmd.Flags().Int64Var(&deliveryCount, deliveryFlag, 0, "observed attemptCount for a delivery failure")

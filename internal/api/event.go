@@ -39,10 +39,14 @@ func (c *Client) ResolveEventAppKey(ctx context.Context, key, role string) (stri
 		return "", fmt.Errorf("unexpected App key in metadata for %q", key)
 	}
 	if app.Role() == RoleBeta {
-		return "", fmt.Errorf("use the main App key and select Beta with --appRole beta")
+		return "", fmt.Errorf("use the main App key; the beta environment is selected by default")
 	}
 	if role == RoleBeta {
-		return app.KeyForEnv(EnvBeta)
+		target, err := app.KeyForEnv(EnvBeta)
+		if err != nil {
+			return "", fmt.Errorf("%w; for production, specify --appRole prod", err)
+		}
+		return target, nil
 	}
 	return app.Key, nil
 }

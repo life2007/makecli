@@ -29,7 +29,7 @@
 - 单测需要切换 profile 时用 `setProfile(t, "name")`（stdout_test.go），t.Cleanup 自动还原
 
 ## 成员清单
-- `event.go`、`event_notification.go` 和 `event_subscription_write.go` 提供 `event catalog list`、事件组管理、通知查询和单条人工重试。`--app` 必填，创建事件组时 `--appRole beta|prod` 必填，其他操作默认 `prod`。通知正文按需请求。
+- `event.go`、`event_notification.go` 和 `event_subscription_write.go` 提供 `event catalog list`、事件组管理、通知查询和单条人工重试。`--app` 必填，所有操作默认选择 Beta 环境，生产环境显式传 `--appRole prod`。通知正文按需请求。
 - `event_test.go` 通过本地 HTTP 服务验证路由、请求字段、分页、重试冲突以及正文输出范围。
 - `event_subscription_write.go` 提供事件组创建、修改和删除，配置文件和凭据分开输入，修改和删除使用查询得到的配置版本。
 - `event_subscription_write_test.go` 验证写入请求、幂等 ID、错误码、回调凭据脱敏及删除确认。

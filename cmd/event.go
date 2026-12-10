@@ -26,7 +26,7 @@ func newEventCmd() *cobra.Command {
 		newEventNotificationListCmd(), newEventNotificationGetCmd(), newEventNotificationRetryCmd())
 	cmd := eventCommandGroup("event", "Manage event subscriptions and inspect delivery",
 		newEventCatalogCmd(), subscription, notification)
-	cmd.Long = `Manage event subscriptions and inspect delivery.
+	cmd.Long = `Manage event subscriptions and inspect delivery. Commands target the beta environment unless you specify --appRole prod.
 
 Guides
   Event and callback setup         https://zhishuqifei.feishu.cn/docx/QCXpdmXINoQXYgx33TbczdmTn8g
@@ -47,10 +47,10 @@ type eventOptions struct {
 	appKey, appRole, output string
 }
 
-func (o *eventOptions) addFlags(cmd *cobra.Command, defaultRole string) {
+func (o *eventOptions) addFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&o.appKey, "app", "", "main App key (required)")
 	_ = cmd.MarkFlagRequired("app")
-	cmd.Flags().StringVar(&o.appRole, "appRole", defaultRole, "target app role: beta | prod")
+	cmd.Flags().StringVar(&o.appRole, "appRole", api.RoleBeta, "target app environment: beta or prod (production)")
 	addOutputFlag(cmd, &o.output)
 }
 
@@ -85,7 +85,7 @@ type eventListOptions struct {
 }
 
 func (o *eventListOptions) addFlags(cmd *cobra.Command) {
-	o.eventOptions.addFlags(cmd, api.RoleProd)
+	o.eventOptions.addFlags(cmd)
 	cmd.Flags().IntVar(&o.page, "page", 1, "page number to fetch (starts from 1)")
 	cmd.Flags().IntVar(&o.size, "size", 20, "number of results per page (1–100)")
 }
@@ -140,7 +140,7 @@ func newEventCatalogListCmd() *cobra.Command {
 			return err
 		},
 	}
-	opts.addFlags(cmd, api.RoleProd)
+	opts.addFlags(cmd)
 	return cmd
 }
 
@@ -219,7 +219,7 @@ func newEventSubscriptionGetCmd() *cobra.Command {
 			return writeEventTable(w, []any{"OBJECT KEY", "EVENTS", "PENDING", "BLOCKED NOTIFICATION"}, rows)
 		},
 	}
-	opts.addFlags(cmd, api.RoleProd)
+	opts.addFlags(cmd)
 	return cmd
 }
 

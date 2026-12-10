@@ -121,7 +121,7 @@ func TestEventSubscriptionWrites(t *testing.T) {
 			root.AddCommand(newEventCmd())
 			root.SetIn(strings.NewReader(tt.input))
 			args := append([]string{"event", "subscription"}, tt.args...)
-			args = append(args, "--app", "demo", "--appRole", "beta", "--output", "json")
+			args = append(args, "--app", "demo", "--output", "json")
 			if tt.config != "" {
 				args = append(args, "--json", eventConfigFile(t, tt.config))
 			}
@@ -150,7 +150,7 @@ func TestEventSubscriptionWriteLocalChecks(t *testing.T) {
 	}{
 		{"delete confirmation", "", "confirmation", []string{"delete", "sub-1", "--expected-version", "2"}},
 		{"version", "", "--expected-version", []string{"delete", "sub-1", "--expected-version", "0", "-y"}},
-		{"create requires role", `{}`, `required flag(s) "appRole" not set`, []string{"create", "--from-stdin"}},
+		{"invalid environment", `{}`, "--appRole must be beta or prod", []string{"create", "--appRole", "production", "--from-stdin"}},
 		{"config excludes credentials", `{"callback":{"url":"https://receiver.example/events","verificationToken":"should-not-appear"}}`, "verificationToken", []string{"create", "--appRole", "prod", "--from-stdin"}},
 		{"empty update", `{}`, "at least one change", []string{"update", "sub-1", "--expected-version", "1"}},
 		{"create empty request ID", `{"callback":{"url":"https://receiver.example/events"},"eventSubscriptions":[{"entityKey":"visit","eventTypes":["make.record.created"]}]}`,
