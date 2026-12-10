@@ -4,8 +4,32 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 )
+
+var errAutomationRedirect = errors.New("automation API redirected; check the Make backend address")
+
+// Isolate redirect handling from other commands sharing the client's transport.
+func (c *Client) automationClient() *Client {
+	clone := *c
+	h := *c.httpClient
+	h.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return errAutomationRedirect
+	}
+	clone.httpClient = &h
+	return &clone
+}
+
+// GetAutomationAppContext applies the same redirect policy to the initial app lookup.
+func (c *Client) GetAutomationAppContext(ctx context.Context, key string) (*App, error) {
+	app, err := c.automationClient().GetAppContext(ctx, key)
+	if errors.Is(err, errAutomationRedirect) {
+		return nil, errAutomationRedirect
+	}
+	return app, err
+}
 
 // AutomationRequest accepts only the operations available to an app user.
 func (c *Client) AutomationRequest(ctx context.Context, op, app string, body map[string]any) (json.RawMessage, error) {
@@ -30,7 +54,10 @@ func (c *Client) AutomationRequest(ctx context.Context, op, app string, body map
 		Data       json.RawMessage
 		Pagination json.RawMessage
 	}
-	if err := c.ForApp(app).requestContext(ctx, "POST", target, path, body, &res); err != nil {
+	if err := c.automationClient().ForApp(app).requestContext(ctx, "POST", target, path, body, &res); err != nil {
+		if errors.Is(err, errAutomationRedirect) {
+			return nil, errAutomationRedirect
+		}
 		return nil, err
 	}
 	if res.Code == 401 {
@@ -38,6 +65,12 @@ func (c *Client) AutomationRequest(ctx context.Context, op, app string, body map
 	}
 	if res.Code != 200 {
 		return nil, fmt.Errorf("automation %s: %s (%d)", op, res.Msg, res.Code)
+	}
+	switch op {
+	case "get", "validate", "list", "runs", "run":
+		if len(res.Data) == 0 || string(res.Data) == "null" {
+			return nil, fmt.Errorf("automation %s: missing response data", op)
+		}
 	}
 	if len(res.Pagination) > 0 && string(res.Pagination) != "null" {
 		return json.Marshal(map[string]json.RawMessage{"data": res.Data, "pagination": res.Pagination})

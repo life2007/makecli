@@ -145,7 +145,7 @@ func (o automationOptions) execute(cmd *cobra.Command, op string, args []string)
 	if err != nil {
 		return err
 	}
-	app, err := client.GetAppContext(cmd.Context(), appKey)
+	app, err := client.GetAutomationAppContext(cmd.Context(), appKey)
 	if err != nil {
 		return err
 	}
@@ -218,6 +218,7 @@ func (o automationOptions) execute(cmd *cobra.Command, op string, args []string)
 		return printData(raw)
 	}
 	var want string
+	var previous, submitted map[string]any
 	if op == "enable" || op == "disable" {
 		want = op + "d"
 		b := resource()
@@ -246,7 +247,6 @@ func (o automationOptions) execute(cmd *cobra.Command, op string, args []string)
 			return fmt.Errorf("invalid validation action")
 		}
 		want = "disabled"
-		var previous map[string]any
 		if action == "update" {
 			previous, e = get()
 			if e != nil {
@@ -299,6 +299,7 @@ func (o automationOptions) execute(cmd *cobra.Command, op string, args []string)
 		if _, e = call(op, d); e != nil {
 			return fmt.Errorf("%w; check automation get %s before retrying", e, key)
 		}
+		submitted = d
 	}
 	d, e := get()
 	if e != nil {
@@ -307,7 +308,78 @@ func (o automationOptions) execute(cmd *cobra.Command, op string, args []string)
 	if d["status"] != want {
 		return fmt.Errorf("write accepted but expected status %s not confirmed", want)
 	}
+	if submitted != nil && !automationDefinitionConfirmed(previous, submitted, d) {
+		return fmt.Errorf("write accepted but definition changes not confirmed; check automation get %s before retrying", key)
+	}
 	return printData(map[string]any{"key": key, "appKey": appKey, "status": want})
+}
+
+// Compare editable fields, not server-owned metadata such as appID and createdAt.
+func automationDefinitionConfirmed(before, want, got map[string]any) bool {
+	fields := func(d map[string]any) map[string]any {
+		out := map[string]any{}
+		for _, k := range []string{"name", "properties"} {
+			if v, ok := d[k]; ok {
+				out[k] = v
+			}
+		}
+		if meta, ok := d["meta"].(map[string]any); ok && meta["version"] != nil {
+			out["version"] = meta["version"]
+		}
+		return out
+	}
+	return confirmedValue("", fields(before), fields(want), fields(got))
+}
+
+// Extra response keys are allowed, except when the previous definition shows the
+// user removed one. Omitted schedule timezones are filled in by the server.
+func confirmedValue(path string, before, want, got any) bool {
+	switch w := want.(type) {
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok {
+			return false
+		}
+		b, _ := before.(map[string]any)
+		for k, v := range w {
+			actual, exists := g[k]
+			if !exists && v == nil {
+				continue
+			}
+			if !exists || !confirmedValue(path+"."+k, b[k], v, actual) {
+				return false
+			}
+		}
+		for k := range b {
+			if path == ".properties.trigger.properties" && k == "timezone" {
+				continue
+			}
+			if _, keep := w[k]; !keep && g[k] != nil {
+				return false
+			}
+		}
+		return true
+	case []any:
+		g, ok := got.([]any)
+		if !ok || len(w) != len(g) {
+			return false
+		}
+		b, _ := before.([]any)
+		for i := range w {
+			var old any
+			if i < len(b) {
+				old = b[i]
+			}
+			if !confirmedValue(path+"[]", old, w[i], g[i]) {
+				return false
+			}
+		}
+		return true
+	default:
+		x, err := json.Marshal(want)
+		y, err2 := json.Marshal(got)
+		return err == nil && err2 == nil && bytes.Equal(x, y)
+	}
 }
 
 // Report paths, including removals, without printing old or new field values.

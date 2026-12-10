@@ -35,6 +35,8 @@ makecli automation get purchase_alert --app purchasing > purchase-alert.json
 
 新建规则默认停用。只改一个字段时，编辑上一步取回的完整定义，然后执行 `automation update purchase_alert -f purchase-alert.json`，使用相同的 App 参数。已启用的规则变更会立即生效；检查变更路径后加 `--confirm`。创建超时先按原 key 查询，不要换 key 再创建。
 
+创建或修改后，CLI 会读回并核对规则。如果提示“write accepted but definition changes not confirmed”，表示写请求已被受理，但尚未读到预期配置。先在同一应用环境用 `automation get` 核对，不要直接重试写入。
+
 ~~~sh
 makecli automation enable purchase_alert --app purchasing
 makecli automation run list --key purchase_alert --app purchasing

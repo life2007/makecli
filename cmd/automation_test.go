@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -135,5 +136,69 @@ func TestAutomationDiffDoesNotDiscloseValues(t *testing.T) {
 	got := strings.Join(paths, " ")
 	if len(paths) != 2 || !strings.Contains(got, "steps[0].body.old") || !strings.Contains(got, "steps[0].body.new") {
 		t.Errorf("unexpected change paths: %s", got)
+	}
+}
+
+func TestAutomationUpdateVerifiesReadback(t *testing.T) {
+	for _, tc := range []struct {
+		name, result string
+		ok           bool
+	}{
+		{"server defaults", `"name":"new","meta":{"appID":"9"},"properties":{"trigger":{"type":"Make.Trigger.Schedule","properties":{"timezone":"Asia/Shanghai","cron":"0 8 * * *"}}}`, true},
+		{"stale name", `"name":"old","properties":{"trigger":{"type":"Make.Trigger.Schedule","properties":{"cron":"0 8 * * *"}}}`, false},
+		{"stale nested field", `"name":"new","properties":{"trigger":{"type":"Make.Trigger.Schedule","properties":{"cron":"0 7 * * *"}}}`, false},
+		{"retained removed field", `"name":"new","properties":{"description":"private-old","trigger":{"type":"Make.Trigger.Schedule","properties":{"cron":"0 8 * * *"}}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writes := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/api/make/meta/v1/app":
+					_, _ = fmt.Fprint(w, `{"code":200,"data":{"key":"sales"}}`)
+				case strings.HasSuffix(r.URL.Path, "/validate"):
+					_, _ = fmt.Fprint(w, `{"code":200,"data":{"valid":true}}`)
+				case r.Header.Get("X-Make-Target") == "MakeService.UpdateResource":
+					writes++
+					_, _ = fmt.Fprint(w, `{"code":200}`)
+				default:
+					fields := tc.result
+					if writes == 0 {
+						fields = `"name":"old","meta":{"appID":"9"},"properties":{"description":"private-old","trigger":{"type":"Make.Trigger.Schedule","properties":{"cron":"0 7 * * *","timezone":"Asia/Shanghai"}}}`
+					}
+					_, _ = fmt.Fprintf(w, `{"code":200,"data":{"appKey":"sales","key":"orders","status":"disabled",%s}}`, fields)
+				}
+			}))
+			defer srv.Close()
+			file := filepath.Join(t.TempDir(), "orders.json")
+			if err := os.WriteFile(file, []byte(`{"type":"Make.Automation","key":"orders","name":"new","properties":{"trigger":{"type":"Make.Trigger.Schedule","properties":{"cron":"0 8 * * *"}}}}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			root := agentCreateTestRoot(t, srv.URL)
+			root.AddCommand(newAutomationCmd())
+			root.SetArgs([]string{"automation", "update", "orders", "--app", "sales", "--appRole", "prod", "-f", file})
+			err := root.Execute()
+			if writes != 1 || (err == nil) != tc.ok || (err != nil && (!strings.Contains(err.Error(), "not confirmed") || strings.Contains(err.Error(), "private-old"))) {
+				t.Fatalf("writes=%d, err=%v", writes, err)
+			}
+		})
+	}
+}
+
+func TestAutomationReadbackMatchesOrderedSteps(t *testing.T) {
+	steps := func(keys ...string) map[string]any {
+		list := make([]any, len(keys))
+		for i, key := range keys {
+			list[i] = map[string]any{"key": key}
+		}
+		return map[string]any{"properties": map[string]any{"steps": list}}
+	}
+	want := steps("check", "notify")
+	for _, got := range []map[string]any{steps("notify", "check"), steps("check"), steps("check", "notify", "extra")} {
+		if automationDefinitionConfirmed(nil, want, got) {
+			t.Fatal("confirmed a different step sequence")
+		}
+	}
+	if !automationDefinitionConfirmed(nil, want, steps("check", "notify")) {
+		t.Fatal("expected matching step sequence")
 	}
 }
