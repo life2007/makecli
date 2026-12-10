@@ -261,7 +261,12 @@ makecli agent delete invoice_agent --app invoice_app --yes --output json
 
 `--app` 必填，使用实际环境 App 的 key。软删除 Agent，保留历史记录。与 app delete 一致，默认要求输入 Agent key 确认，--yes/-y 跳过；非交互环境必须加 --yes。输出默认 auto，终端显示删除结果，管道输出 `key`、`appKey` 和 `deleted: true`。
 
+### 配置自动化
+
+在订单达到指定金额时发送通知等需求，见 [使用自动化命令](docs/automation.md)。可独立校验、保存停用规则、启停并查询每次运行的结果。
+
 ### 列出 App
+
 ```bash
 # 终端里默认表格输出；被管道 / 脚本 / AI Agent 调用时自动切为 JSON
 makecli app list
