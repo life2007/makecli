@@ -263,15 +263,19 @@ makecli agent delete invoice_agent --app invoice_app --yes --output json
 
 ### 创建自动化规则
 
+自动化规则让应用在指定时间或数据发生变更时，按设定的条件执行动作，例如发送 HTTP 请求或飞书消息。
+
+以“大额采购订单提醒”为例：每当新建采购订单，如果金额超过 10 万元，Make 就把订单号发送到采购系统的提醒接口。按[规则示例](docs/automation.md)准备好 `purchase-alert.yaml` 后，先校验，再创建：
+
 ```bash
-# 校验大额采购订单提醒，不保存规则
+# 只校验，不保存
 makecli automation validate -f purchase-alert.yaml --app purchasing
 
 # 创建规则，暂不启用
 makecli automation create -f purchase-alert.yaml --app purchasing
 ```
 
-`-f` 接受 JSON 或 YAML，文件格式见[采购订单提醒示例](docs/automation.md)。在应用项目内可省略 `--app`。默认操作 Beta 环境；要操作生产环境，请在同一组命令中都加 `--appRole prod`。校验不通过时返回具体字段和原因，退出码非零。
+`-f` 接受 JSON 或 YAML。在应用项目内可省略 `--app`。默认操作 Beta 环境；要操作生产环境，请在同一组命令中都加 `--appRole prod`。校验不通过时返回具体字段和原因，退出码非零。
 Beta 环境不是模拟执行，启用后仍可能发送真实的 HTTP 请求或飞书消息。
 用 `makecli automation --help` 查看命令目录，或用 `makecli automation update --help` 查看单个命令的参数和示例。
 
