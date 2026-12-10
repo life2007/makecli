@@ -345,12 +345,12 @@ func automationDefinitionConfirmed(before, want, got map[string]any) bool {
 		}
 		return out
 	}
-	return confirmedValue("", fields(before), fields(want), fields(got))
+	return confirmedValue("", fields(before), fields(want), fields(got), false)
 }
 
 // Extra response keys are allowed, except when the previous definition shows the
 // user removed one. Omitted schedule timezones are filled in by the server.
-func confirmedValue(path string, before, want, got any) bool {
+func confirmedValue(path string, before, want, got any, httpProperties bool) bool {
 	switch w := want.(type) {
 	case map[string]any:
 		g, ok := got.(map[string]any)
@@ -358,12 +358,24 @@ func confirmedValue(path string, before, want, got any) bool {
 			return false
 		}
 		b, _ := before.(map[string]any)
+		if httpProperties {
+			// The HTTP payload belongs to the caller: even a null body differs from no body.
+			body, sent := w["body"]
+			actual, returned := g["body"]
+			if sent != returned || (sent && !sameAutomationJSON(body, actual)) {
+				return false
+			}
+		}
 		for k, v := range w {
+			if httpProperties && k == "body" {
+				continue
+			}
 			actual, exists := g[k]
 			if !exists && v == nil {
 				continue
 			}
-			if !exists || !confirmedValue(path+"."+k, b[k], v, actual) {
+			isHTTPProperties := k == "properties" && w["type"] == "Make.Action.HTTP.Request" && strings.HasSuffix(path, "[]")
+			if !exists || !confirmedValue(path+"."+k, b[k], v, actual, isHTTPProperties) {
 				return false
 			}
 		}
@@ -387,16 +399,20 @@ func confirmedValue(path string, before, want, got any) bool {
 			if i < len(b) {
 				old = b[i]
 			}
-			if !confirmedValue(path+"[]", old, w[i], g[i]) {
+			if !confirmedValue(path+"[]", old, w[i], g[i], false) {
 				return false
 			}
 		}
 		return true
 	default:
-		x, err := json.Marshal(want)
-		y, err2 := json.Marshal(got)
-		return err == nil && err2 == nil && bytes.Equal(x, y)
+		return sameAutomationJSON(want, got)
 	}
+}
+
+func sameAutomationJSON(want, got any) bool {
+	x, err := json.Marshal(want)
+	y, err2 := json.Marshal(got)
+	return err == nil && err2 == nil && bytes.Equal(x, y)
 }
 
 // Report paths, including removals, without printing old or new field values.

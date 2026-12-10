@@ -256,3 +256,48 @@ func TestAutomationReadbackMatchesOrderedSteps(t *testing.T) {
 		t.Fatal("expected matching step sequence")
 	}
 }
+
+func TestAutomationHTTPBodyReadback(t *testing.T) {
+	def := func(props map[string]any, nested bool) map[string]any {
+		step := map[string]any{"key": "notify", "type": "Make.Action.HTTP.Request", "properties": props}
+		if nested {
+			step = map[string]any{"key": "check", "type": "Make.Action.Control.If", "properties": map[string]any{"then": []any{step}}}
+		}
+		return map[string]any{"properties": map[string]any{"steps": []any{step}}}
+	}
+	for _, tc := range []struct {
+		name      string
+		want, got string
+		ok        bool
+	}{
+		{"body omitted on both sides", `{}`, `{"timeoutSeconds":30}`, true},
+		{"body null vs omitted", `{"body":null}`, `{}`, false},
+		{"body omitted vs null", `{}`, `{"body":null}`, false},
+		{"equal explicit null", `{"body":null}`, `{"body":null}`, true},
+		{"dropped null field", `{"body":{"owner":null}}`, `{"body":{}}`, false},
+		{"added field inside array", `{"body":[{"id":1}]}`, `{"body":[{"id":1,"notify":true}]}`, false},
+		{"different array order", `{"body":[1,2]}`, `{"body":[2,1]}`, false},
+		{"different JSON type", `{"body":"1"}`, `{"body":1}`, false},
+		{"same JSON reordered keys", `{"body":{"owner":null,"id":9007199254740993}}`, `{"body":{"id":9007199254740993,"owner":null},"timeoutSeconds":30}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parse := func(s string) map[string]any {
+				var m map[string]any
+				d := json.NewDecoder(strings.NewReader(s))
+				d.UseNumber()
+				if err := d.Decode(&m); err != nil {
+					t.Fatal(err)
+				}
+				return m
+			}
+			for _, nested := range []bool{false, true} {
+				want, got := def(parse(tc.want), nested), def(parse(tc.got), nested)
+				for _, before := range []map[string]any{nil, def(parse(`{"body":{"old":1}}`), nested)} {
+					if automationDefinitionConfirmed(before, want, got) != tc.ok {
+						t.Errorf("nested=%t update=%t: expected confirmed=%t", nested, before != nil, tc.ok)
+					}
+				}
+			}
+		})
+	}
+}
