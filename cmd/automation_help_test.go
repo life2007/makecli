@@ -49,8 +49,8 @@ func TestAutomationHelpExamples(t *testing.T) {
 				if err := leaf.ValidateRequiredFlags(); err != nil {
 					t.Fatal(err)
 				}
-				if !leaf.Flags().Changed("appRole") {
-					t.Fatalf("missing target role: %s", line)
+				if role := leaf.Flag("appRole"); role.DefValue != "beta" {
+					t.Fatalf("unexpected default app environment: %s", line)
 				}
 			}
 		})

@@ -27,15 +27,15 @@ type automationOptions struct {
 func newAutomationCmd() *cobra.Command {
 	var target automationOptions
 	const examplePrefix = "  makecli automation "
-	const exampleApp = " --app purchasing --appRole prod"
+	const exampleApp = " --app purchasing"
 	root := &cobra.Command{
 		Use: "automation", Short: "Configure automations and inspect their runs", SilenceUsage: true,
-		Long:    "Manage event-driven and scheduled rules in an application. Validate a definition, create it disabled, then enable it when you want future triggers to execute its actions.",
+		Long:    "Manage event-driven and scheduled rules in an application. Validate a definition, create it disabled, then enable it when you want future triggers to execute its actions. Commands target the beta environment unless you specify --appRole prod.",
 		Example: examplePrefix + "list" + exampleApp + "\n" + examplePrefix + "validate -f purchase-alert.yaml" + exampleApp,
 	}
 	p := root.PersistentFlags()
 	p.StringVar(&target.app, "app", "", "application key (defaults to apps/dsl/app.yaml in the project)")
-	p.StringVar(&target.role, "appRole", "", "target application role: prod or beta (required)")
+	p.StringVar(&target.role, "appRole", api.RoleBeta, "target app environment: beta or prod (production)")
 	p.StringVar(&target.output, "output", "json", "output format: json only")
 	run := &cobra.Command{Use: "run", Short: "Inspect past automation runs",
 		Long:    "Look up existing execution records. These commands do not start or retry an automation.",
@@ -131,7 +131,7 @@ func (o automationOptions) execute(cmd *cobra.Command, op string, args []string)
 	if o.output != "json" {
 		return fmt.Errorf("use --output json")
 	}
-	if o.role != "prod" && o.role != "beta" {
+	if o.role != api.RoleProd && o.role != api.RoleBeta {
 		return fmt.Errorf("specify --appRole prod or beta")
 	}
 	if (op == "list" || op == "runs") && (o.page < 1 || o.size < 1 || o.size > 100) {
@@ -153,10 +153,13 @@ func (o automationOptions) execute(cmd *cobra.Command, op string, args []string)
 	if app.Key != appKey {
 		return fmt.Errorf("application lookup returned a different key")
 	}
-	if o.role == "beta" {
+	if o.role == api.RoleBeta {
 		env = api.EnvBeta
 	}
 	appKey, err = app.KeyForEnv(env)
+	if err != nil && env == api.EnvBeta {
+		return fmt.Errorf("%w; for production, specify --appRole prod", err)
+	}
 	if err != nil {
 		return err
 	}

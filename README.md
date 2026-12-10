@@ -265,24 +265,25 @@ makecli agent delete invoice_agent --app invoice_app --yes --output json
 
 ```bash
 # 校验大额采购订单提醒，不保存规则
-makecli automation validate -f purchase-alert.yaml --app purchasing --appRole prod
+makecli automation validate -f purchase-alert.yaml --app purchasing
 
 # 创建规则，暂不启用
-makecli automation create -f purchase-alert.yaml --app purchasing --appRole prod
+makecli automation create -f purchase-alert.yaml --app purchasing
 ```
 
-`-f` 接受 JSON 或 YAML，文件格式见[采购订单提醒示例](docs/automation.md)。`--appRole` 必填，选择要操作的应用角色；在应用项目内可省略 `--app`。校验不通过时返回具体字段和原因，退出码非零。
+`-f` 接受 JSON 或 YAML，文件格式见[采购订单提醒示例](docs/automation.md)。在应用项目内可省略 `--app`。默认操作 Beta 环境；要操作生产环境，请在同一组命令中都加 `--appRole prod`。校验不通过时返回具体字段和原因，退出码非零。
+Beta 环境不是模拟执行，启用后仍可能发送真实的 HTTP 请求或飞书消息。
 用 `makecli automation --help` 查看命令目录，或用 `makecli automation update --help` 查看单个命令的参数和示例。
 
 ### 查看和修改自动化规则
 
 ```bash
 # 按名称查找采购规则
-makecli automation list --keyword 采购 --app purchasing --appRole prod
+makecli automation list --keyword 采购 --app purchasing
 
 # 导出完整定义，编辑 purchase-alert.json 中要修改的部分
-makecli automation get purchase_alert --app purchasing --appRole prod > purchase-alert.json
-makecli automation update purchase_alert -f purchase-alert.json --app purchasing --appRole prod
+makecli automation get purchase_alert --app purchasing > purchase-alert.json
+makecli automation update purchase_alert -f purchase-alert.json --app purchasing
 ```
 
 `list` 返回规则摘要；修改要用 `get` 返回的完整定义。`update` 替换定义但不改变启停状态。如果规则已启用，先查看命令列出的变更字段路径，确认后在同一条更新命令末尾加 `--confirm`。
@@ -291,19 +292,19 @@ makecli automation update purchase_alert -f purchase-alert.json --app purchasing
 
 ```bash
 # 开始监听新的采购订单
-makecli automation enable purchase_alert --app purchasing --appRole prod
+makecli automation enable purchase_alert --app purchasing
 
 # 不再触发新执行，保留已有执行记录
-makecli automation disable purchase_alert --app purchasing --appRole prod
+makecli automation disable purchase_alert --app purchasing
 ```
 
 ### 查询自动化执行记录
 
 ```bash
-makecli automation run list --key purchase_alert --app purchasing --appRole prod
+makecli automation run list --key purchase_alert --app purchasing
 
 # 查看一次执行的动作结果（将 10001 换成上一步返回的 runId）
-makecli automation run get 10001 --app purchasing --appRole prod
+makecli automation run get 10001 --app purchasing
 ```
 
 默认输出 JSON。`recordReady=false` 表示执行记录尚未就绪，可稍后用同一 `runId` 再查；就绪后从 `run.actionResults` 查看各动作的状态和失败原因。

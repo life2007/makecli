@@ -73,7 +73,7 @@ func TestAutomationQueriesAndStatus(t *testing.T) {
 			root.AddCommand(newAutomationCmd())
 			var out bytes.Buffer
 			root.SetOut(&out)
-			root.SetArgs(append(append([]string{"automation"}, tc.args...), "--app", "sales", "--appRole", "beta"))
+			root.SetArgs(append(append([]string{"automation"}, tc.args...), "--app", "sales"))
 			if err := root.Execute(); err != nil {
 				t.Fatal(err)
 			}
@@ -87,6 +87,22 @@ func TestAutomationQueriesAndStatus(t *testing.T) {
 				t.Error("lost not-ready status")
 			}
 		})
+	}
+}
+
+func TestAutomationMissingBetaDoesNotUseProduction(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/make/meta/v1/app" {
+			t.Errorf("unexpected request after app lookup: %s", r.URL.Path)
+		}
+		_, _ = fmt.Fprint(w, `{"code":200,"data":{"key":"sales"}}`)
+	}))
+	defer srv.Close()
+	root := agentCreateTestRoot(t, srv.URL)
+	root.AddCommand(newAutomationCmd())
+	root.SetArgs([]string{"automation", "enable", "orders", "--app", "sales"})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "has no beta environment") || !strings.Contains(err.Error(), "--appRole prod") {
+		t.Fatalf("expected an actionable missing environment error, got %v", err)
 	}
 }
 
