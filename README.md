@@ -272,6 +272,7 @@ makecli automation create -f purchase-alert.yaml --app purchasing --appRole prod
 ```
 
 `-f` 接受 JSON 或 YAML，文件格式见[采购订单提醒示例](docs/automation.md)。`--appRole` 必填，选择要操作的应用角色；在应用项目内可省略 `--app`。校验不通过时返回具体字段和原因，退出码非零。
+用 `makecli automation --help` 查看命令目录，或用 `makecli automation update --help` 查看单个命令的参数和示例。
 
 ### 查看和修改自动化规则
 

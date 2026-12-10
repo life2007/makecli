@@ -26,29 +26,45 @@ type automationOptions struct {
 
 func newAutomationCmd() *cobra.Command {
 	var target automationOptions
-	root := &cobra.Command{Use: "automation", Short: "Configure automations and inspect their runs", SilenceUsage: true}
+	const examplePrefix = "  makecli automation "
+	const exampleApp = " --app purchasing --appRole prod"
+	root := &cobra.Command{
+		Use: "automation", Short: "Configure automations and inspect their runs", SilenceUsage: true,
+		Long:    "Manage event-driven and scheduled rules in an application. Validate a definition, create it disabled, then enable it when you want future triggers to execute its actions.",
+		Example: examplePrefix + "list" + exampleApp + "\n" + examplePrefix + "validate -f purchase-alert.yaml" + exampleApp,
+	}
 	p := root.PersistentFlags()
-	p.StringVar(&target.app, "app", "", "application key (defaults to the current project)")
-	p.StringVar(&target.role, "appRole", "", "target app role: prod or beta")
-	p.StringVar(&target.output, "output", "json", "output format: json")
-	run := &cobra.Command{Use: "run", Short: "Inspect past automation runs"}
+	p.StringVar(&target.app, "app", "", "application key (defaults to apps/dsl/app.yaml in the project)")
+	p.StringVar(&target.role, "appRole", "", "target application role: prod or beta (required)")
+	p.StringVar(&target.output, "output", "json", "output format: json only")
+	run := &cobra.Command{Use: "run", Short: "Inspect past automation runs",
+		Long:    "Look up existing execution records. These commands do not start or retry an automation.",
+		Example: examplePrefix + "run list --key purchase_alert" + exampleApp}
 	root.AddCommand(run)
 	for _, spec := range []struct {
-		op, use, short string
-		n              int
+		op, use, short, long, example string
+		n                             int
 	}{
-		{"list", "list", "List automations", 0}, {"get", "get <key>", "Read an automation definition", 1}, {"validate", "validate", "Check a definition without saving it", 0}, {"create", "create", "Create a disabled automation", 0}, {"update", "update <key>", "Replace a definition without changing its enabled status", 1}, {"enable", "enable <key>", "Start an automation", 1}, {"disable", "disable <key>", "Stop future triggers", 1}, {"runs", "list", "List execution records", 0}, {"run", "get <run-id>", "Inspect a run and its action results", 1},
+		{"list", "list", "List automations", "List rule summaries for the selected application. Use get to read the complete definition before editing.", "list --keyword purchase --status enabled", 0},
+		{"get", "get <key>", "Read an automation definition", "Read the full JSON definition, including the trigger, steps and current status. Use this output as the starting point for an update.", "get purchase_alert", 1},
+		{"validate", "validate", "Check a definition without saving it", "Check a definition for creation, update or activation. Invalid definitions return diagnostics and a nonzero exit code. Validation does not save the rule or execute its actions.", "validate -f purchase-alert.yaml --action create", 0},
+		{"create", "create", "Create a disabled automation", "Create a rule from a complete definition. The rule stays disabled until you enable it. If the result is uncertain, read the original key with get before retrying.", "create -f purchase-alert.yaml", 0},
+		{"update", "update <key>", "Update an existing automation", "Replace the full definition, not just the fields you want to change. Start from get and preserve all other steps. The rule keeps its current status. For enabled rules, review the changed paths before using --confirm.", "update purchase_alert -f purchase-alert.json", 1},
+		{"enable", "enable <key>", "Enable future triggers", "Allow future matching events or scheduled times to run the rule's actions. This is not a manual run.", "enable purchase_alert", 1},
+		{"disable", "disable <key>", "Stop future triggers", "Stop new triggers without deleting the definition or its execution history.", "disable purchase_alert", 1},
+		{"runs", "list", "List execution records", "List runs for one automation key. Each runId identifies an execution for use with run get.", "run list --key purchase_alert --status FAILED", 0},
+		{"run", "get <run-id>", "Inspect a run and its action results", "Use the runId from run list. If recordReady is false, query the same ID again later; otherwise inspect run.status and run.actionResults for outcomes and failure reasons.", "run get 10001", 1},
 	} {
 		op := spec.op
 		var o automationOptions
-		c := &cobra.Command{Use: spec.use, Short: spec.short, SilenceUsage: true, Args: cobra.ExactArgs(spec.n), RunE: func(c *cobra.Command, args []string) error {
+		c := &cobra.Command{Use: spec.use, Short: spec.short, Long: spec.long, Example: examplePrefix + spec.example + exampleApp, SilenceUsage: true, Args: cobra.ExactArgs(spec.n), RunE: func(c *cobra.Command, args []string) error {
 			o.app, o.role, o.output = target.app, target.role, target.output
 			return o.execute(c, op, args)
 		}}
 		f := c.Flags()
 		switch op {
 		case "create", "validate", "update":
-			f.StringVarP(&o.file, "file", "f", "", "complete automation definition (JSON or YAML)")
+			f.StringVarP(&o.file, "file", "f", "", "complete JSON or YAML automation definition (required)")
 			_ = c.MarkFlagRequired("file")
 		}
 		if op == "validate" {
@@ -59,19 +75,20 @@ func newAutomationCmd() *cobra.Command {
 		}
 		if op == "list" || op == "runs" {
 			f.IntVar(&o.page, "page", 1, "page number")
-			f.IntVar(&o.size, "size", 20, "page size")
-			f.StringVar(&o.status, "status", "", "filter by status")
+			f.IntVar(&o.size, "size", 20, "results per page (1-100)")
 		}
 		if op == "list" {
+			f.StringVar(&o.status, "status", "", "rule status: enabled or disabled")
 			f.StringVar(&o.keyword, "keyword", "", "search task names")
-			f.StringSliceVar(&o.triggers, "trigger-type", nil, "filter by trigger DSL type")
-			f.StringVar(&o.schedule, "schedule-mode", "", "filter by schedule mode")
+			f.StringSliceVar(&o.triggers, "trigger-type", nil, "filter by trigger type, e.g. Make.Trigger.RecordCreated (repeatable)")
+			f.StringVar(&o.schedule, "schedule-mode", "", "filter scheduled rules: once or repeat")
 		}
 		if op == "runs" {
-			f.StringVar(&o.key, "key", "", "automation key")
+			f.StringVar(&o.status, "status", "", "run status: RUNNING, SUCCESS, FAILED, SKIPPED or RETRYING")
+			f.StringVar(&o.key, "key", "", "automation key (required)")
 			_ = c.MarkFlagRequired("key")
-			f.StringVar(&o.from, "from", "", "earliest start time")
-			f.StringVar(&o.to, "to", "", "latest start time")
+			f.StringVar(&o.from, "from", "", "start time, inclusive (ISO 8601 with offset, e.g. 2026-01-01T00:00:00Z)")
+			f.StringVar(&o.to, "to", "", "end of start-time range, exclusive (ISO 8601 with offset)")
 		}
 		if op == "run" || op == "runs" {
 			run.AddCommand(c)
