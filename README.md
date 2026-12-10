@@ -379,7 +379,13 @@ makecli automation validate -f purchase-alert.yaml --app purchasing
 makecli automation create -f purchase-alert.yaml --app purchasing
 ```
 
-`-f` 接受 JSON 或 YAML。在应用项目内可省略 `--app`。默认操作 Beta 环境；要操作生产环境，请在同一组命令中都加 `--appRole prod`。校验不通过时返回具体字段和原因，退出码非零。
+`validate`、`create`、`update` 都接受两种输入，必须二选一：`-f` 读取 JSON 或 YAML 文件；脚本已生成完整规则 JSON 时，可直接使用 `--data-json "$RULE_JSON"`，不必写临时文件。例如：
+
+```bash
+makecli automation validate --data-json "$RULE_JSON" --app purchasing
+```
+
+内联输入只接受一个完整规则对象，不接受数组或局部修改。不要把明文凭据放进命令参数；敏感认证头使用 Secret 引用。在应用项目内可省略 `--app`。默认操作 Beta 环境；要操作生产环境，请在同一组命令中都加 `--appRole prod`。校验不通过时返回具体字段和原因，退出码非零。
 Beta 环境不是模拟执行，启用后仍可能发送真实的 HTTP 请求或飞书消息。
 用 `makecli automation --help` 查看命令目录，或用 `makecli automation update --help` 查看单个命令的参数和示例。
 

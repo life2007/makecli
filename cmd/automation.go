@@ -22,6 +22,7 @@ type automationOptions struct {
 	triggers                                                                  []string
 	page, size                                                                int
 	confirm                                                                   bool
+	dataJSON                                                                  string
 }
 
 func newAutomationCmd() *cobra.Command {
@@ -64,8 +65,11 @@ func newAutomationCmd() *cobra.Command {
 		f := c.Flags()
 		switch op {
 		case "create", "validate", "update":
-			f.StringVarP(&o.file, "file", "f", "", "complete JSON or YAML automation definition (required)")
-			_ = c.MarkFlagRequired("file")
+			f.StringVarP(&o.file, "file", "f", "", "path to a complete JSON or YAML automation definition (instead of --data-json)")
+			f.StringVar(&o.dataJSON, "data-json", "", "one complete automation definition as an inline JSON object (instead of --file; not a patch)")
+			c.MarkFlagsOneRequired("file", "data-json")
+			c.MarkFlagsMutuallyExclusive("file", "data-json")
+			c.Example += "\n" + examplePrefix + strings.Replace(spec.use, "<key>", "purchase_alert", 1) + ` --data-json "$RULE_JSON"` + exampleApp
 		}
 		if op == "validate" {
 			f.StringVar(&o.action, "action", "create", "create, update or enable")
@@ -104,20 +108,27 @@ func loadAutomation(file string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decodeAutomation(raw, false)
+}
+
+func decodeAutomation(raw []byte, jsonOnly bool) (map[string]any, error) {
 	var def map[string]any
 	var dec interface{ Decode(any) error }
-	if json.Valid(raw) {
+	switch {
+	case json.Valid(raw):
 		j := json.NewDecoder(bytes.NewReader(raw))
 		j.UseNumber()
 		dec = j
-	} else {
+	case jsonOnly:
+		return nil, fmt.Errorf("--data-json expects one JSON object containing a complete Make.Automation definition")
+	default:
 		dec = yaml.NewDecoder(bytes.NewReader(raw))
 	}
-	if err = dec.Decode(&def); err != nil {
-		return nil, fmt.Errorf("invalid automation file: %w", err)
+	if err := dec.Decode(&def); err != nil {
+		return nil, fmt.Errorf("invalid automation definition: %w", err)
 	}
 	var extra any
-	if err = dec.Decode(&extra); err != io.EOF {
+	if err := dec.Decode(&extra); err != io.EOF {
 		return nil, fmt.Errorf("expected a single automation definition")
 	}
 	if key, ok := def["key"].(string); !ok || strings.TrimSpace(key) == "" || def["type"] != "Make.Automation" || def["properties"] == nil {
@@ -227,16 +238,22 @@ func (o automationOptions) execute(cmd *cobra.Command, op string, args []string)
 			return e
 		}
 	} else {
-		d, e := loadAutomation(o.file)
+		var d map[string]any
+		var e error
+		if cmd.Flags().Changed("data-json") {
+			d, e = decodeAutomation([]byte(o.dataJSON), true)
+		} else {
+			d, e = loadAutomation(o.file)
+		}
 		if e != nil {
 			return e
 		}
 		if key != "" && key != d["key"] {
-			return fmt.Errorf("file key differs from requested automation")
+			return fmt.Errorf("definition key differs from requested automation")
 		}
 		key = d["key"].(string)
 		if a, ok := d["appKey"]; ok && a != appKey {
-			return fmt.Errorf("file appKey differs from target application")
+			return fmt.Errorf("definition appKey differs from target application")
 		}
 		d["appKey"] = appKey
 		action := op

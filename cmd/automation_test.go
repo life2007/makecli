@@ -8,91 +8,145 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
 
 func TestAutomationWrites(t *testing.T) {
+	const rule = `{"key":"orders","name":"changed","type":"Make.Automation","meta":{"version":"1.0.0"},"properties":{"trigger":{"type":"Make.Trigger.Schedule","meta":{"version":"1.0.0"},"properties":{"cron":"0 9 * * *"}},"steps":[{"key":"notify","type":"Make.Action.HTTP.Request","meta":{"version":"1.0.0"},"properties":{"method":"POST","url":"https://example.com/orders","body":{"orderId":9007199254740993}}}]}}`
 	for _, tc := range []struct {
 		name, op, status         string
 		invalid, confirm, writes bool
 	}{
+		{"validate only", "validate", "", false, false, false},
 		{"create disabled", "create", "", false, false, true}, {"invalid rule", "create", "", true, false, false}, {"active change needs consent", "update", "enabled", false, false, false}, {"active edit preserves status", "update", "enabled", false, true, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var writes int
-			var targetApp = "sales"
-			var saved map[string]any
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var b map[string]any
-				if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
-					t.Error(err)
+		for _, input := range []string{"file", "inline"} {
+			t.Run(tc.name+"/"+input, func(t *testing.T) {
+				var writes int
+				var validations int
+				var targetApp = "sales"
+				var saved map[string]any
+				want := map[string]any{}
+				decoder := json.NewDecoder(strings.NewReader(rule))
+				decoder.UseNumber()
+				if err := decoder.Decode(&want); err != nil {
+					t.Fatal(err)
 				}
-				var data any
-				switch r.URL.Path {
-				case "/api/make/meta/v1/app":
-					data = map[string]any{"key": targetApp, "name": "Sales", "type": "Make.App"}
-				case "/api/make/meta/automation/validate":
-					data = map[string]any{"valid": !tc.invalid, "diagnostics": []any{}}
-				case "/api/make/meta/v1/automation":
-					if b["appKey"] != targetApp {
-						t.Errorf("wrong app %v", b["appKey"])
+				want["appKey"], want["status"] = targetApp, "disabled"
+				if tc.status != "" {
+					want["status"] = tc.status
+				}
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					var b map[string]any
+					decoder := json.NewDecoder(r.Body)
+					decoder.UseNumber()
+					if err := decoder.Decode(&b); err != nil {
+						t.Error(err)
 					}
-					switch r.Header.Get("X-Make-Target") {
-					case "MakeService.GetResource":
-						if saved != nil {
-							data = saved
-						} else {
-							data = map[string]any{"key": "orders", "type": "Make.Automation", "appKey": targetApp, "status": tc.status, "name": "before", "properties": map[string]any{}}
+					var data any
+					switch r.URL.Path {
+					case "/api/make/meta/v1/app":
+						data = map[string]any{"key": targetApp, "name": "Sales", "type": "Make.App"}
+					case "/api/make/meta/automation/validate":
+						validations++
+						if !reflect.DeepEqual(want, b["automation"]) {
+							t.Error("unexpected validation payload")
 						}
-					case "MakeService.CreateResource", "MakeService.UpdateResource":
-						writes++
-						want := tc.status
-						if want == "" {
-							want = "disabled"
+						data = map[string]any{"valid": !tc.invalid, "diagnostics": []any{}}
+					case "/api/make/meta/v1/automation":
+						if b["appKey"] != targetApp {
+							t.Errorf("wrong app %v", b["appKey"])
 						}
-						if b["status"] != want {
-							t.Errorf("status %v", b["status"])
+						switch r.Header.Get("X-Make-Target") {
+						case "MakeService.GetResource":
+							if saved != nil {
+								data = saved
+							} else {
+								data = map[string]any{"key": "orders", "type": "Make.Automation", "appKey": targetApp, "status": tc.status, "name": "before", "properties": map[string]any{}}
+							}
+						case "MakeService.CreateResource", "MakeService.UpdateResource":
+							writes++
+							if !reflect.DeepEqual(want, b) {
+								t.Error("unexpected write payload")
+							}
+							saved = b
+							data = b
+						default:
+							t.Errorf("unexpected target")
 						}
-						saved = b
-						data = b
 					default:
-						t.Errorf("unexpected target")
+						t.Errorf("unexpected path %s", r.URL.Path)
 					}
-				default:
-					t.Errorf("unexpected path %s", r.URL.Path)
+					if err := json.NewEncoder(w).Encode(map[string]any{"code": 200, "data": data}); err != nil {
+						t.Error(err)
+					}
+				}))
+				defer server.Close()
+				root := agentCreateTestRoot(t, server.URL)
+				root.AddCommand(newAutomationCmd())
+				var out bytes.Buffer
+				root.SetOut(&out)
+				root.SetErr(&out)
+				f := filepath.Join(t.TempDir(), "order.yaml")
+				if err := os.WriteFile(f, []byte(rule), 0600); err != nil {
+					t.Fatal(err)
 				}
-				if err := json.NewEncoder(w).Encode(map[string]any{"code": 200, "data": data}); err != nil {
-					t.Error(err)
+				args := []string{"automation", tc.op}
+				if tc.op == "update" {
+					args = append(args, "orders")
 				}
-			}))
-			defer server.Close()
-			root := agentCreateTestRoot(t, server.URL)
-			root.AddCommand(newAutomationCmd())
-			var out bytes.Buffer
-			root.SetOut(&out)
-			root.SetErr(&out)
-			f := filepath.Join(t.TempDir(), "order.yaml")
-			if err := os.WriteFile(f, []byte("key: orders\ntype: Make.Automation\nname: changed\nproperties: {}\n"), 0600); err != nil {
+				args = append(args, "--app", targetApp, "--appRole", "prod", "--access-token", "example")
+				if input == "file" {
+					args = append(args, "-f", f)
+				} else {
+					args = append(args, "--data-json", rule)
+				}
+				if tc.confirm {
+					args = append(args, "--confirm")
+				}
+				root.SetArgs(args)
+				err := root.Execute()
+				if validations != 1 || (err == nil) != (tc.writes || tc.op == "validate") || (writes != 0) != tc.writes {
+					t.Fatalf("err=%v writes=%d output=%s", err, writes, out.String())
+				}
+				if tc.invalid && !strings.Contains(out.String(), "diagnostics") {
+					t.Error("lost validation diagnostics")
+				}
+			})
+		}
+	}
+}
+
+func TestAutomationInlineRejectsInvalidInput(t *testing.T) {
+	for _, input := range []string{"", "   ", "key: orders\ntype: Make.Automation", "{}", "null", "[]", `"private-example"`, `{"amount":200000}`, `{"key":"orders","type":"Make.Entity","properties":{}}`, `{} {}`, `{"bad":"private-example",}`} {
+		if _, err := decodeAutomation([]byte(input), true); err == nil || strings.Contains(err.Error(), "private-example") {
+			t.Fatalf("expected rejection without disclosing values, got %v", err)
+		}
+	}
+}
+
+func TestAutomationInputFlagGroups(t *testing.T) {
+	for _, op := range []string{"validate", "create", "update"} {
+		for _, flags := range [][]string{nil, {"--file", "orders.yaml", "--data-json", "{}"}, {"--data-json", "{}"}, {"-f", "orders.json"}} {
+			cmd, _, err := newAutomationCmd().Find([]string{op})
+			if err != nil {
 				t.Fatal(err)
 			}
-			args := []string{"automation", tc.op}
-			if tc.op == "update" {
-				args = append(args, "orders")
+			if err := cmd.ParseFlags(flags); err != nil {
+				t.Fatal(err)
 			}
-			args = append(args, "--app", targetApp, "--appRole", "prod", "-f", f, "--access-token", "example")
-			if tc.confirm {
-				args = append(args, "--confirm")
+			if err := cmd.ValidateFlagGroups(); (err == nil) != (len(flags) == 2) {
+				t.Errorf("%s %v: %v", op, flags, err)
 			}
-			root.SetArgs(args)
-			err := root.Execute()
-			if (err == nil) != tc.writes || (writes != 0) != tc.writes {
-				t.Fatalf("err=%v writes=%d output=%s", err, writes, out.String())
-			}
-			if tc.invalid && !strings.Contains(out.String(), "diagnostics") {
-				t.Error("lost validation diagnostics")
-			}
-		})
+		}
+	}
+	for _, path := range [][]string{{"get"}, {"list"}, {"enable"}, {"disable"}, {"run", "list"}, {"run", "get"}} {
+		cmd, _, err := newAutomationCmd().Find(path)
+		if err != nil || cmd.Flags().Lookup("data-json") != nil {
+			t.Fatalf("unexpected inline input flag on %v", path)
+		}
 	}
 }
 
