@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 event_subscription_write.go、cmd 的测试辅助和 net/http/httptest
- * [OUTPUT]: 覆盖事件组写入请求、凭据脱敏、版本冲突与删除确认
+ * [OUTPUT]: 覆盖事件组文件与内联输入、写入请求、凭据脱敏、版本冲突与删除确认
  * [POS]: cmd/event subscription 写命令的 CLI 到 HTTP 契约测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -30,7 +30,7 @@ func eventConfigFile(t *testing.T, data string) string {
 	return path
 }
 
-func TestEventSubscriptionWriteHelpExplainsSafeRetry(t *testing.T) {
+func TestEventSubscriptionWriteHelpExplainsInputAndSafeRetry(t *testing.T) {
 	for _, action := range []string{"create", "update"} {
 		t.Run(action, func(t *testing.T) {
 			cmd := newEventCmd()
@@ -40,7 +40,8 @@ func TestEventSubscriptionWriteHelpExplainsSafeRetry(t *testing.T) {
 			if err := cmd.Execute(); err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"times out", "same Make context and app environment", "original --client-request-id"}
+			want := []string{"--json", "--data-json", "inline JSON configuration object",
+				"times out", "same Make context and app environment", "original --client-request-id"}
 			if action == "update" {
 				want = append(want, "original --expected-version")
 			}
@@ -54,6 +55,12 @@ func TestEventSubscriptionWriteHelpExplainsSafeRetry(t *testing.T) {
 }
 
 func TestEventSubscriptionWrites(t *testing.T) {
+	t.Run("file", func(t *testing.T) { testEventSubscriptionWrites(t, "--json") })
+	t.Run("inline", func(t *testing.T) { testEventSubscriptionWrites(t, "--data-json") })
+}
+
+func testEventSubscriptionWrites(t *testing.T, configFlag string) {
+	t.Helper()
 	token := strings.Repeat("T", 32)
 	key := strings.Repeat("K", 32)
 	for _, tt := range []struct {
@@ -76,6 +83,15 @@ func TestEventSubscriptionWrites(t *testing.T) {
 			request:  `{"appKey":"preview_demo","subscriptionId":"sub-1","expectedVersion":"9007199254740993","clientRequestId":"update-1","changes":{"name":"巡店提醒（更新）","eventSubscriptions":[]},"confirmRemoved":["visit"]}`,
 			response: `{"code":200,"data":{"subscriptionId":"sub-1","configVersion":"9007199254740994"}}`,
 			want:     []string{`"configVersion": "9007199254740994"`},
+		},
+		{
+			name: "update name and credential", target: "UpdateResource",
+			args:     []string{"update", "sub-1", "--expected-version", "1", "--from-stdin", "--client-request-id", "rename-rotate-1"},
+			config:   `{"name":"巡店记录同步"}`,
+			input:    `{"verificationToken":"` + token + `"}`,
+			request:  `{"appKey":"preview_demo","subscriptionId":"sub-1","expectedVersion":"1","clientRequestId":"rename-rotate-1","changes":{"name":"巡店记录同步","callback":{"verificationToken":"` + token + `"}}}`,
+			response: `{"code":200,"data":{"subscriptionId":"sub-1","configVersion":"2"}}`,
+			want:     []string{`"configVersion": "2"`},
 		},
 		{
 			name: "update credentials only", target: "UpdateResource",
@@ -123,7 +139,11 @@ func TestEventSubscriptionWrites(t *testing.T) {
 			args := append([]string{"event", "subscription"}, tt.args...)
 			args = append(args, "--app", "demo", "--output", "json")
 			if tt.config != "" {
-				args = append(args, "--json", eventConfigFile(t, tt.config))
+				config := tt.config
+				if configFlag == "--json" {
+					config = eventConfigFile(t, config)
+				}
+				args = append(args, configFlag, config)
 			}
 			root.SetArgs(args)
 			var err error
@@ -161,6 +181,28 @@ func TestEventSubscriptionWriteLocalChecks(t *testing.T) {
 			[]string{"update", "sub-1", "--expected-version", "1"}},
 		{"unknown event selection field", `{"eventSubscriptions":[{"entityKey":"visit","eventTypes":["make.record.created"],"extra":true}]}`, "unknown field",
 			[]string{"update", "sub-1", "--expected-version", "1"}},
+		{"create without config", "", "at least one of the flags in the group", []string{"create", "--from-stdin"}},
+		{"create with both sources", `{}`, "none of the others can be", []string{"create", "--data-json", `{}`, "--from-stdin"}},
+		{"update with both sources", `{}`, "none of the others can be",
+			[]string{"update", "sub-1", "--expected-version", "1", "--data-json", `{"name":"new name"}`}},
+		{"update without config or credential changes", "", "at least one change",
+			[]string{"update", "sub-1", "--expected-version", "1"}},
+		{"create inline missing scope", "", "must provide callback.url and at least one eventSubscriptions entry",
+			[]string{"create", "--data-json", `{"callback":{"url":"https://receiver.example/events"}}`, "--from-stdin"}},
+		{"empty inline", "", "expected a single JSON object",
+			[]string{"update", "sub-1", "--expected-version", "1", "--data-json="}},
+		{"inline null with credentials", "", "expected a single JSON object",
+			[]string{"update", "sub-1", "--expected-version", "1", "--data-json", "null", "--from-stdin"}},
+		{"inline array", "", "cannot unmarshal array",
+			[]string{"update", "sub-1", "--expected-version", "1", "--data-json", `[]`}},
+		{"trailing inline value", "", "expected a single JSON object",
+			[]string{"update", "sub-1", "--expected-version", "1", "--data-json", `{"name":"new name"} {}`}},
+		{"inline excludes credentials", "", "unknown field",
+			[]string{"update", "sub-1", "--expected-version", "1", "--data-json", `{"callback":{"encryptKey":"should-not-appear"}}`}},
+		{"inline null scope", "", "eventSubscriptions must be an array",
+			[]string{"update", "sub-1", "--expected-version", "1", "--data-json", `{"eventSubscriptions":null}`}},
+		{"inline expected version", "", "--expected-version must be a positive configVersion",
+			[]string{"update", "sub-1", "--expected-version", "0", "--data-json", `{"name":"new name"}`}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var calls atomic.Int32

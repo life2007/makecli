@@ -388,7 +388,18 @@ makecli event subscription delete <subscription-id> --app visit_app \
   --expected-version 2
 ```
 
-创建时按提示输入 Verification Token，启用加密时用 `--encrypt` 同时输入 Encrypt Key。`changes.json` 只写需要修改的字段，例如 `{"name":"巡店记录同步（更新）"}`。修改和删除使用详情返回的 `configVersion`。删除时按提示输入事件组 ID 确认。
+`--json` 接收文件路径，`--data-json` 接收一个内联 JSON 对象，两者不能同时使用。创建时必须二选一；修改只传需要变更的字段，仅轮换凭据时可省略两个参数。例如，已生成完整订阅配置时可用内联方式创建，改名时只提交 `name`：
+
+```bash
+# 与上面的文件创建方式二选一
+makecli event subscription create --app visit_app --data-json "$SUBSCRIPTION_JSON"
+
+# 订阅 ID 和版本号取自事件组详情
+makecli event subscription update "$SUBSCRIPTION_ID" --app visit_app \
+  --expected-version "$CONFIG_VERSION" --data-json '{"name":"巡店记录同步（更新）"}'
+```
+
+创建时按提示输入 Verification Token，启用加密时用 `--encrypt` 同时输入 Encrypt Key。无交互终端时可用 `--from-stdin` 单独读取凭据 JSON，不要把凭据放进配置或命令行参数。修改和删除使用详情返回的 `configVersion`；删除时按提示输入事件组 ID 确认。
 
 如果创建或修改超时、断线且结果不明，请在同一 Make 后端、同一应用环境下，用原参数、配置和凭据重试。用 `--client-request-id` 传入原请求 ID，自动生成的 ID 会在命令输出中显示。修改时也要复用原 `--expected-version`。
 

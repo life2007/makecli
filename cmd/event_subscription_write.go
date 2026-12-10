@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 event.go、app secret 掩码输入、删除确认及 Change 客户端
  * [OUTPUT]: 提供事件组创建、修改、删除和写入超时后的重试指引
- * [POS]: cmd/event subscription 写命令，配置文件与回调凭据分别读取
+ * [POS]: cmd/event subscription 写命令，配置文件或内联 JSON 与回调凭据分别读取
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
@@ -31,6 +31,7 @@ arguments, configuration, and credentials. The command prints the ID if it gener
 type eventSubscriptionWriteOptions struct {
 	eventOptions
 	file              string
+	dataJSON          string
 	requestID         string
 	fromStdin         bool
 	rotateToken       bool
@@ -40,17 +41,21 @@ type eventSubscriptionWriteOptions struct {
 
 func (o *eventSubscriptionWriteOptions) addFlags(cmd *cobra.Command) {
 	o.eventOptions.addFlags(cmd)
-	cmd.Flags().StringVar(&o.file, "json", "", "path to a JSON configuration file")
+	cmd.Flags().StringVar(&o.file, "json", "", "path to a JSON configuration file (without credentials)")
+	cmd.Flags().StringVar(&o.dataJSON, "data-json", "", "inline JSON configuration object (without credentials)")
 	cmd.Flags().StringVar(&o.requestID, "client-request-id", "", "idempotency key (generated when omitted)")
 	cmd.Flags().BoolVar(&o.fromStdin, "from-stdin", false, "read a JSON object with verificationToken and/or encryptKey from stdin")
+	cmd.MarkFlagsMutuallyExclusive("json", "data-json")
 }
 
 func newEventSubscriptionCreateCmd() *cobra.Command {
 	var opts eventSubscriptionWriteOptions
 	cmd := &cobra.Command{
 		Use: "create", Short: "Create an event subscription", Args: cobra.NoArgs, SilenceUsage: true,
-		Long:    "Create an event subscription. Use --appRole prod only when targeting the production environment." + eventSubscriptionRetryHelp,
-		Example: "  makecli event subscription create --app visit_app --json subscription.json",
+		Long: "Create an event subscription. Choose --json for a configuration file or --data-json for an inline JSON object. " +
+			"Provide callback credentials separately. Use --appRole prod only when targeting the production environment." + eventSubscriptionRetryHelp,
+		Example: `  makecli event subscription create --app visit_app --json subscription.json
+  makecli event subscription create --app visit_app --data-json "$SUBSCRIPTION_JSON"`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			appKey, client, output, err := opts.target()
 			if err != nil {
@@ -79,7 +84,7 @@ func newEventSubscriptionCreateCmd() *cobra.Command {
 		},
 	}
 	opts.addFlags(cmd)
-	_ = cmd.MarkFlagRequired("json")
+	cmd.MarkFlagsOneRequired("json", "data-json")
 	cmd.Flags().BoolVar(&opts.rotateEncryptKey, "encrypt", false, "prompt for an Encrypt Key as well as the Verification Token")
 	cmd.MarkFlagsMutuallyExclusive("encrypt", "from-stdin")
 	return cmd
@@ -91,9 +96,11 @@ func newEventSubscriptionUpdateCmd() *cobra.Command {
 	var removed []string
 	cmd := &cobra.Command{
 		Use: "update <subscription-id>", Short: "Update an event subscription", Args: cobra.ExactArgs(1), SilenceUsage: true,
-		Long: "Update selected subscription fields. When setting eventSubscriptions, supply the complete desired list. Use --confirm-removed to confirm each removed object." +
+		Long: "Update selected subscription fields from --json or --data-json. Omit both when changing only credentials. " +
+			"When setting eventSubscriptions, supply the complete desired list. Use --confirm-removed to confirm each removed object." +
 			eventSubscriptionRetryHelp + "\nFor an update, also reuse the original --expected-version.",
-		Example: "  makecli event subscription update <subscription-id> --app visit_app --expected-version 1 --json changes.json",
+		Example: `  makecli event subscription update <subscription-id> --app visit_app --expected-version 1 --json changes.json
+  makecli event subscription update <subscription-id> --app visit_app --expected-version 1 --data-json '{"name":"Store visits"}'`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := checkEventExpectedVersion(version); err != nil {
 				return err
@@ -221,41 +228,56 @@ func (input *eventSubscriptionScopeInput) UnmarshalJSON(data []byte) error {
 }
 
 func (o eventSubscriptionWriteOptions) changes(cmd *cobra.Command, create bool) (api.EventSubscriptionChanges, error) {
-	var file struct {
+	var config struct {
 		Name     *string `json:"name"`
 		Callback *struct {
 			URL *string `json:"url"`
 		} `json:"callback"`
 		EventSubscriptions eventSubscriptionScopeInput `json:"eventSubscriptions"`
 	}
-	if o.file != "" {
-		input, err := os.Open(o.file)
+	flag := "--json"
+	var input io.Reader
+	inline := cmd.Flags().Changed("data-json")
+	if inline {
+		flag = "--data-json"
+		input = strings.NewReader(o.dataJSON)
+	} else if o.file != "" {
+		file, err := os.Open(o.file)
 		if err != nil {
-			return api.EventSubscriptionChanges{}, fmt.Errorf("--json: %w", err)
+			return api.EventSubscriptionChanges{}, fmt.Errorf("%s: %w", flag, err)
 		}
-		defer func() { _ = input.Close() }()
-		if err := decodeEventWriteJSON(input, &file); err != nil {
-			return api.EventSubscriptionChanges{}, fmt.Errorf("--json: %w", err)
+		defer func() { _ = file.Close() }()
+		input = file
+	}
+	if input != nil {
+		// Detect a top-level null without changing how existing files are decoded.
+		decoded := &config
+		err := decodeEventWriteJSON(input, &decoded)
+		if inline && (err == io.EOF || (err == nil && decoded == nil)) {
+			return api.EventSubscriptionChanges{}, fmt.Errorf("%s: expected a single JSON object", flag)
+		}
+		if err != nil {
+			return api.EventSubscriptionChanges{}, fmt.Errorf("%s: %w", flag, err)
 		}
 	}
 	var callback api.EventCallbackChange
-	if file.Callback != nil {
-		callback.URL = file.Callback.URL
+	if config.Callback != nil {
+		callback.URL = config.Callback.URL
 	}
-	selections := file.EventSubscriptions.selections
+	selections := config.EventSubscriptions.selections
 	if create && (callback.URL == nil || strings.TrimSpace(*callback.URL) == "" ||
 		selections == nil || len(*selections) == 0) {
-		return api.EventSubscriptionChanges{}, fmt.Errorf("--json must provide callback.url and at least one eventSubscriptions entry")
+		return api.EventSubscriptionChanges{}, fmt.Errorf("%s must provide callback.url and at least one eventSubscriptions entry", flag)
 	}
 	if err := o.readCredentials(cmd, create, &callback); err != nil {
 		return api.EventSubscriptionChanges{}, err
 	}
-	changes := api.EventSubscriptionChanges{Name: file.Name, EventSubscriptions: selections}
+	changes := api.EventSubscriptionChanges{Name: config.Name, EventSubscriptions: selections}
 	if callback.URL != nil || callback.VerificationToken != nil || len(callback.EncryptKey) != 0 {
 		changes.Callback = &callback
 	}
 	if changes.Name == nil && changes.Callback == nil && changes.EventSubscriptions == nil {
-		return api.EventSubscriptionChanges{}, fmt.Errorf("provide at least one change in --json or the callback credential options")
+		return api.EventSubscriptionChanges{}, fmt.Errorf("provide at least one change in --json, --data-json, or the callback credential options")
 	}
 	return changes, nil
 }
