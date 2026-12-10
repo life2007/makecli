@@ -261,69 +261,6 @@ makecli agent delete invoice_agent --app invoice_app --yes --output json
 
 `--app` 必填，使用实际环境 App 的 key。软删除 Agent，保留历史记录。与 app delete 一致，默认要求输入 Agent key 确认，--yes/-y 跳过；非交互环境必须加 --yes。输出默认 auto，终端显示删除结果，管道输出 `key`、`appKey` 和 `deleted: true`。
 
-### 事件与回调
-
-订阅应用对象的记录变更，并把通知发送到指定的 HTTPS 接收地址。每条事件命令用 `--app` 指定主应用的 key。默认操作 Beta 环境；要操作生产环境，请在同一组命令中都加 `--appRole prod`。Beta 环境也会向配置的地址发送真实回调。
-
-#### 查看可订阅的事件
-
-```bash
-makecli event catalog list --app visit_app
-```
-
-事件目录按对象列出可订阅的事件，需要事件组管理权限。订阅配置的 `eventTypes` 使用以下事件标识。
-
-| 事件标识 | 触发时机 |
-| --- | --- |
-| `make.record.created` | 新增一条记录 |
-| `make.record.updated` | 修改记录的字段或状态，恢复已删除记录也归在此类 |
-| `make.record.deleted` | 在 Make 中删除一条记录，触发条件是记录进入已删除状态（软删除） |
-
-#### 管理事件组
-
-```bash
-makecli event subscription list --app visit_app
-makecli event subscription get <subscription-id> --app visit_app
-```
-
-创建事件组前，准备能通过 Make 地址验证的接收端，并确认拥有事件组管理权限和当前应用的密钥写入权限（`secret.variable.write`）。以下 `subscription.json` 订阅「巡店记录」新增事件。
-
-```json
-{
-  "name": "巡店提醒",
-  "callback": {"url": "https://receiver.example/events"},
-  "eventSubscriptions": [
-    {"entityKey": "visit", "eventTypes": ["make.record.created"]}
-  ]
-}
-```
-
-```bash
-makecli event subscription create --app visit_app --json subscription.json
-makecli event subscription update <subscription-id> --app visit_app \
-  --expected-version 1 --json changes.json
-makecli event subscription delete <subscription-id> --app visit_app \
-  --expected-version 2
-```
-
-创建时按提示输入 Verification Token，启用加密时用 `--encrypt` 同时输入 Encrypt Key。`changes.json` 只写需要修改的字段，例如 `{"name":"巡店提醒（更新）"}`。修改和删除使用详情返回的 `configVersion`。删除时按提示输入事件组 ID 确认。
-
-如果创建或修改超时、断线且结果不明，请在同一 Make 后端、同一应用环境下，用原参数、配置和凭据重试。用 `--client-request-id` 传入原请求 ID，自动生成的 ID 会在命令输出中显示。修改时也要复用原 `--expected-version`。
-
-修改订阅范围时，`eventSubscriptions` 会整体替换当前订阅清单，请填写要保留和新增的全部对象及事件。移除整个对象时，用 `--confirm-removed` 指定该对象的 key，多个 key 用逗号分隔。
-
-#### 查看投递记录
-
-```bash
-makecli event notification list --app visit_app
-makecli event notification get <notification-id> --app visit_app
-```
-
-查询事件组和通知需要查看事件与回调权限。通知详情包含投递状态和发送尝试，具有正文查看权限时可用 `--include-payload` 查看请求正文及可用的响应预览。筛选、分页、脚本输出及人工重试的参数可在相应命令的 `--help` 中查看。
-
-- 配置事件组、准备接收地址并确认收到第一条通知。[Make 平台操作手册 | 事件与回调](https://zhishuqifei.feishu.cn/docx/QCXpdmXINoQXYgx33TbczdmTn8g)
-- 实现接收地址验证、解析事件消息、验签和解密。[事件与回调接收端开发指南](https://zhishuqifei.feishu.cn/docx/UAWzdsBsToLdyux4DZOcAocgneh)
-
 ### 列出 App
 ```bash
 # 终端里默认表格输出；被管道 / 脚本 / AI Agent 调用时自动切为 JSON
@@ -390,6 +327,75 @@ makecli entity --app TODO list Task --output json
 - `--output table` 强制表格/详情文本输出
 - `--output json` 列表模式输出 `data` 和 `pagination`，详情模式输出单个 `data` 对象
 - 列表模式支持 `--page` 和 `--size`，其中 `--page` 默认从 `1` 开始
+
+---
+
+### 事件与回调
+
+事件订阅把选定对象的新增、修改或删除事件，以 Make 的标准格式发送到指定 HTTPS 地址，由接收方处理。例如，每新增一条巡店记录，门店系统就收到一条回调；是否提醒店长，由门店系统判断。如果希望 Make 判断巡店结果，只在不合格时发送飞书消息，应配置自动化规则。
+
+每条事件命令用 `--app` 指定主应用的 key。默认操作 Beta 环境；要操作生产环境，请在同一组命令中都加 `--appRole prod`。Beta 环境也会向配置的地址发送真实回调。
+
+#### 查看可订阅的事件
+
+```bash
+makecli event catalog list --app visit_app
+```
+
+事件目录按对象列出可订阅的事件，需要事件组管理权限。订阅配置的 `eventTypes` 使用以下事件标识。
+
+| 事件标识 | 触发时机 |
+| --- | --- |
+| `make.record.created` | 新增一条记录 |
+| `make.record.updated` | 修改记录的字段或状态，恢复已删除记录也归在此类 |
+| `make.record.deleted` | 在 Make 中删除一条记录，触发条件是记录进入已删除状态（软删除） |
+
+#### 管理事件组
+
+```bash
+makecli event subscription list --app visit_app
+makecli event subscription get <subscription-id> --app visit_app
+```
+
+创建事件组前，准备能通过 Make 地址验证的接收端，并确认拥有事件组管理权限和当前应用的密钥写入权限（`secret.variable.write`）。以下 `subscription.json` 订阅「巡店记录」新增事件。
+
+```json
+{
+  "name": "巡店记录同步",
+  "callback": {"url": "https://receiver.example/events"},
+  "eventSubscriptions": [
+    {"entityKey": "visit", "eventTypes": ["make.record.created"]}
+  ]
+}
+```
+
+```bash
+makecli event subscription create --app visit_app --json subscription.json
+makecli event subscription update <subscription-id> --app visit_app \
+  --expected-version 1 --json changes.json
+makecli event subscription delete <subscription-id> --app visit_app \
+  --expected-version 2
+```
+
+创建时按提示输入 Verification Token，启用加密时用 `--encrypt` 同时输入 Encrypt Key。`changes.json` 只写需要修改的字段，例如 `{"name":"巡店记录同步（更新）"}`。修改和删除使用详情返回的 `configVersion`。删除时按提示输入事件组 ID 确认。
+
+如果创建或修改超时、断线且结果不明，请在同一 Make 后端、同一应用环境下，用原参数、配置和凭据重试。用 `--client-request-id` 传入原请求 ID，自动生成的 ID 会在命令输出中显示。修改时也要复用原 `--expected-version`。
+
+修改订阅范围时，`eventSubscriptions` 会整体替换当前订阅清单，请填写要保留和新增的全部对象及事件。移除整个对象时，用 `--confirm-removed` 指定该对象的 key，多个 key 用逗号分隔。
+
+#### 查看投递记录
+
+```bash
+makecli event notification list --app visit_app
+makecli event notification get <notification-id> --app visit_app
+```
+
+查询事件组和通知需要查看事件与回调权限。通知详情包含投递状态和发送尝试，具有正文查看权限时可用 `--include-payload` 查看请求正文及可用的响应预览。筛选、分页、脚本输出及人工重试的参数可在相应命令的 `--help` 中查看。
+
+- 配置事件组、准备接收地址并确认收到第一条通知。[Make 平台操作手册 | 事件与回调](https://zhishuqifei.feishu.cn/docx/QCXpdmXINoQXYgx33TbczdmTn8g)
+- 实现接收地址验证、解析事件消息、验签和解密。[事件与回调接收端开发指南](https://zhishuqifei.feishu.cn/docx/UAWzdsBsToLdyux4DZOcAocgneh)
+
+---
 
 ### 应用变量与密钥
 
