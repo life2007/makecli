@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.5.25] - 2026-12-13
+
+### Bug Fixes
+
+- **notifier**: Fix missing update notices in the first `makecli app list` JSON response (#59).
+
+### Maintenance
+
+- **skills**: Bump embedded Make platform skills to `f39b4bd` with guidance on Workflow approval queries and CLI update notices.
+
+## [v0.5.24] - 2026-12-10
+
+### Features
+
+- **record**: Add record import from files and inline JSON (#58).
+
+### Maintenance
+
+- **skills**: Bump embedded Make platform skills to `81d8773`.
+
+## [v0.5.23] - 2026-11-26
+
+### Features
+
+- **logs**: Add `makecli logs runtime --trace-id` to query runtime logs by trace ID (#54).
+
+### Bug Fixes
+
+- **record**: Preserve JSON number precision in create and update requests and single-record reads (make-000079).
+- **logs**: Use a log filter expression to query runtime logs by trace ID (#54).
+
+### Maintenance
+
+- **skills**: Bump embedded Make platform skills to `da84067`.
+
 ## [v0.5.22] - 2026-11-06
 
 ### Features
@@ -408,7 +443,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before v0.3.0 (v0.1.x–v0.2.x) predate this changelog. See the
 [GitHub releases](https://github.com/qfeius/makecli/releases) for their notes.
 
-[Unreleased]: https://github.com/qfeius/makecli/compare/v0.5.22...HEAD
+[Unreleased]: https://github.com/qfeius/makecli/compare/v0.5.25...HEAD
+[v0.5.25]: https://github.com/qfeius/makecli/releases/tag/v0.5.25
+[v0.5.24]: https://github.com/qfeius/makecli/releases/tag/v0.5.24
+[v0.5.23]: https://github.com/qfeius/makecli/releases/tag/v0.5.23
 [v0.5.22]: https://github.com/qfeius/makecli/releases/tag/v0.5.22
 [v0.5.21]: https://github.com/qfeius/makecli/releases/tag/v0.5.21
 [v0.5.20]: https://github.com/qfeius/makecli/releases/tag/v0.5.20

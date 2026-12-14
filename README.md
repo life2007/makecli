@@ -29,6 +29,12 @@ git -C $(brew --repo qfeius/makecli) pull && brew upgrade makecli
 ```
 npm 安装的 makecli 执行 `makecli update` 时会自动委托给 `npm install -g @qfeius/makecli@<版本>`（pnpm 安装则委托 `pnpm add -g`），不会绕过包管理器原地替换二进制。
 
+## 自动更新提示
+
+`makecli app list` 等命令发现新版本时，终端会在结果末尾显示当前版本、可用版本和升级命令。通过管道或 Agent 调用时，JSON 对象中的 `_notice.update` 包含同样的信息。Agent 可读取 `_notice.update.message` 向用户转述提示。
+
+默认每 24 小时检查一次。首次运行、缓存过期或切换通道时，版本检查与命令并行，输出前最多等 1 秒。运行 `makecli update --check` 可立即检查并刷新缓存。用 `makecli settings set check-for-updates false` 关闭自动提示。
+
 ## 发布通道（stable / beta）
 
 makecli 二进制与已安装的 Make platform skills 共用两个发布通道：
@@ -328,6 +334,17 @@ makecli entity --app TODO list Task --output json
 - `--output json` 列表模式输出 `data` 和 `pagination`，详情模式输出单个 `data` 对象
 - 列表模式支持 `--page` 和 `--size`，其中 `--page` 默认从 `1` 开始
 
+### 批量导入 Record
+
+```bash
+makecli record import --app crm --entity order --json orders.json
+makecli record import --app crm --entity order --data-json '[{"order_no":"A-001"},{"order_no":"A-002"}]'
+```
+
+`--json` 接收文件路径，`--data-json` 接收内联 JSON 数组，两个参数必须二选一。数组包含 1–100 个记录对象，同批记录属于同一实体，调用方需要该实体的 `data.record.bulkCreate` 权限。
+
+命令输出总数、已创建数和失败数，并按输入数组中的对象序号列出失败原因。全部创建成功退出 `0`，有任一失败或请求出错时退出 `1`。部分成功时，可以修正失败项后只提交这些记录。超时或回执不完整时，先核对已经创建的记录再决定重新提交哪些项。
+
 ### 应用变量与密钥
 
 默认从项目的 `apps/dsl/app.yaml` 读取应用身份；指定 `--app <appKey>` 时直接使用该 key，可在项目外执行。变量与密钥的 add/put/list/delete 均支持：
@@ -359,6 +376,14 @@ printf '%s' "$OPENAI_API_KEY" | makecli app secret add OPENAI_API_KEY --from-std
 `secret put <KEY>` 只更新已存在的密钥，保留说明；输入方式与 `secret add` 一致，支持掩码输入和 `--from-stdin`，不接受值参数。`secret list` 仅列出密钥元数据，支持 `--page`、`--size` 和 `--output`，表格值显示 `(encrypted)`、JSON 省略 value。`secret delete` 只删除密钥，输入 key 确认或使用 `--yes/-y`；非交互环境必须显式使用 `--yes`。更新与删除均在下次部署生效，不改写 app.yaml 的 requiredSecrets 声明。
 
 `variable list` 固定查询 runtime，列出普通变量及密钥元数据，密钥值显示 `(encrypted)`；`--page` 默认 1，`--size` 默认 20（1–100），JSON 包含 `data` 与 `pagination`。`variable delete` 仅删除普通变量，默认输入 key 确认，`--yes/-y` 跳过；非交互环境必须显式使用 `--yes`。删除不会触发部署或改写 app.yaml；若变量仍在 `properties.vars` 中，后续 apply 会重新创建它。
+
+### 按 Trace ID 查询运行日志
+
+```bash
+makecli logs runtime --trace-id 9615209586ba957b3423f1023fd2d601
+```
+
+命令无需应用标识和时间范围，按时间正序读取运行日志并自动翻页。`--output auto|table|json` 控制输出；JSON 包含 `data`、`total` 和 `truncated`，结果未取全时 `truncated` 为 true。该能力依赖 Console 日志接口支持不传应用及时间的 Trace ID 查询；旧接口会返回错误。
 
 ### 构建与部署日志
 
