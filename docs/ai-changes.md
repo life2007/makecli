@@ -1,3 +1,8 @@
+## 2026-12-16 事件通知查询时间参数提示
+
+- cmd/event_notification.go 在解析应用前校验起止参数配对、RFC3339 格式和先后顺序，帮助注明左闭右开及示例。
+- cmd/event_test.go 使用本地 HTTP 服务验证无效输入不发请求，保留无筛选和双端查询契约。
+
 ## 2026-10-26：TC-013 初始化期间构建日志漏读回归
 - 摘要：先保存构建起点，再扫描部署历史，防止期间新增构建失败被 tail=0 跳过。
 - 涉及文件：logs_stages、logs_follow_start_test、帮助、README及模块地图；详见 ai-changes-app-build-logs.md。
