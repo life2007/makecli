@@ -43,6 +43,10 @@ func (c *Client) AutomationRequest(ctx context.Context, op, app string, body map
 		path = "/meta/automation/validate"
 	case "list":
 		path = "/workflow/v1/automation/task/page"
+	case "retry":
+		path = "/workflow/v1/automation/run/retry"
+	case "replay":
+		path = "/workflow/v1/automation/trigger"
 	case "runs", "run":
 		path = "/workflow/v1/automation/runtime-log/run/" + map[string]string{"runs": "list", "run": "get"}[op]
 	default:
@@ -67,7 +71,7 @@ func (c *Client) AutomationRequest(ctx context.Context, op, app string, body map
 		return nil, fmt.Errorf("automation %s: %s (%d)", op, res.Msg, res.Code)
 	}
 	switch op {
-	case "get", "validate", "list", "runs", "run":
+	case "get", "validate", "list", "runs", "run", "retry", "replay":
 		if len(res.Data) == 0 || string(res.Data) == "null" {
 			return nil, fmt.Errorf("automation %s: missing response data", op)
 		}

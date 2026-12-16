@@ -14,13 +14,20 @@ import (
 )
 
 func TestAutomationWrites(t *testing.T) {
-	const rule = `{"key":"orders","name":"changed","type":"Make.Automation","meta":{"version":"1.0.0"},"properties":{"trigger":{"type":"Make.Trigger.Schedule","meta":{"version":"1.0.0"},"properties":{"cron":"0 9 * * *"}},"steps":[{"key":"notify","type":"Make.Action.HTTP.Request","meta":{"version":"1.0.0"},"properties":{"method":"POST","url":"https://example.com/orders","body":{"orderId":9007199254740993}}}]}}`
+	const baseRule = `{"key":"orders","name":"changed","type":"Make.Automation","meta":{"version":"1.0.0"},"properties":{"trigger":{"type":"Make.Trigger.Schedule","meta":{"version":"1.0.0"},"properties":{"cron":"0 9 * * *"}},"steps":[{"key":"notify","type":"Make.Action.HTTP.Request","meta":{"version":"1.0.0"},"properties":{"method":"POST","url":"https://example.com/orders","body":{"orderId":9007199254740993}}}]}}`
 	for _, tc := range []struct {
-		name, op, status         string
-		invalid, confirm, writes bool
+		name, op, status, explicit string
+		invalid, confirm, writes   bool
 	}{
-		{"validate only", "validate", "", false, false, false},
-		{"create disabled", "create", "", false, false, true}, {"invalid rule", "create", "", true, false, false}, {"active change needs consent", "update", "enabled", false, false, false}, {"active edit preserves status", "update", "enabled", false, true, true},
+		{"validate only", "validate", "", "", false, false, false},
+		{"create disabled", "create", "", "", false, false, true},
+		{"create active with consent", "create", "", "enabled", false, true, true},
+		{"invalid rule", "create", "", "", true, false, false},
+		{"active change needs consent", "update", "enabled", "", false, false, false},
+		{"active edit preserves status", "update", "enabled", "", false, true, true},
+		{"disabled edit preserves status", "update", "disabled", "", false, false, true},
+		{"disable explicitly", "update", "enabled", "disabled", false, false, true},
+		{"enable explicitly", "update", "disabled", "enabled", false, true, true},
 	} {
 		for _, input := range []string{"file", "inline"} {
 			t.Run(tc.name+"/"+input, func(t *testing.T) {
@@ -28,6 +35,10 @@ func TestAutomationWrites(t *testing.T) {
 				var validations int
 				var targetApp = "sales"
 				var saved map[string]any
+				rule := baseRule
+				if tc.explicit != "" {
+					rule = strings.Replace(baseRule, "{", `{"status":"`+tc.explicit+`",`, 1)
+				}
 				want := map[string]any{}
 				decoder := json.NewDecoder(strings.NewReader(rule))
 				decoder.UseNumber()
@@ -37,6 +48,9 @@ func TestAutomationWrites(t *testing.T) {
 				want["appKey"], want["status"] = targetApp, "disabled"
 				if tc.status != "" {
 					want["status"] = tc.status
+				}
+				if tc.explicit != "" {
+					want["status"] = tc.explicit
 				}
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					var b map[string]any
@@ -68,6 +82,12 @@ func TestAutomationWrites(t *testing.T) {
 							}
 						case "MakeService.CreateResource", "MakeService.UpdateResource":
 							writes++
+							if tc.op == "update" && tc.explicit == "" {
+								if _, sent := b["status"]; sent {
+									t.Error("implicit update must omit status")
+								}
+								b["status"] = tc.status
+							}
 							if !reflect.DeepEqual(want, b) {
 								t.Error("unexpected write payload")
 							}
@@ -147,6 +167,56 @@ func TestAutomationInputFlagGroups(t *testing.T) {
 		if err != nil || cmd.Flags().Lookup("data-json") != nil {
 			t.Fatalf("unexpected inline input flag on %v", path)
 		}
+	}
+}
+
+func TestAutomationRecoverCommands(t *testing.T) {
+	for _, op := range []string{"retry", "replay"} {
+		t.Run(op, func(t *testing.T) {
+			var writes int
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var b map[string]any
+				json.NewDecoder(r.Body).Decode(&b)
+				var data any
+				switch r.URL.Path {
+				case "/api/make/meta/v1/app":
+					data = map[string]string{"key": "sales", "type": "Make.App", "name": "Sales"}
+				case "/api/make/workflow/v1/automation/runtime-log/run/get":
+					data = map[string]any{"recordReady": true, "run": map[string]string{"key": "orders", "appKey": "sales", "runId": "123", "status": "FAILED", "triggerSource": "MANUAL"}}
+				case "/api/make/workflow/v1/automation/run/retry":
+					writes++
+					if op != "retry" || b["runId"] != "123" || b["retryRequestId"] != "request-123" || b["confirmUncertainOutcome"] != false {
+						t.Error(b)
+					}
+					data = map[string]string{"runId": "123", "retryId": "789"}
+				case "/api/make/workflow/v1/automation/trigger":
+					writes++
+					if op != "replay" || b["key"] != "orders" || b["replayOfRunId"] != "123" || b["idempotencyKey"] != "request-123" || b["triggerSource"] != "REPLAY" {
+						t.Error(b)
+					}
+					data = map[string]string{"runId": "456"}
+				default:
+					t.Error(r.URL.Path)
+				}
+				json.NewEncoder(w).Encode(map[string]any{"code": 200, "data": data})
+			}))
+			defer server.Close()
+			for _, confirm := range []bool{false, true} {
+				root := agentCreateTestRoot(t, server.URL)
+				root.AddCommand(newAutomationCmd())
+				args := []string{"automation", "run", op, "123", "--app", "sales", "--appRole", "prod", "--request-id", "request-123", "--access-token", "example"}
+				if confirm {
+					args = append(args, "--confirm")
+				}
+				root.SetArgs(args)
+				if err := root.Execute(); (err == nil) != confirm {
+					t.Fatalf("confirm=%v err=%v", confirm, err)
+				}
+			}
+			if writes != 1 {
+				t.Fatal(writes)
+			}
+		})
 	}
 }
 
