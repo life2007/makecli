@@ -62,6 +62,9 @@ func (c *Client) AutomationRequest(ctx context.Context, op, app string, body map
 		if errors.Is(err, errAutomationRedirect) {
 			return nil, errAutomationRedirect
 		}
+		if op == "retry" || op == "replay" {
+			return nil, fmt.Errorf("%w; if the result is uncertain, retry only with the same request ID", err)
+		}
 		return nil, err
 	}
 	if res.Code == 401 {

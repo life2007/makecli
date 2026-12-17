@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/qfeius/makecli/internal/api"
@@ -154,8 +155,12 @@ func (o *automationOptions) execute(cmd *cobra.Command, op string, args []string
 		return fmt.Errorf("review automation %s effects and pass --confirm", op)
 	}
 	if op == "retry" || op == "replay" {
-		if !regexp.MustCompile("^[1-9][0-9]{0,18}$").MatchString(args[0]) || !regexp.MustCompile("^[A-Za-z0-9_-]{8,80}$").MatchString(o.requestID) {
-			return fmt.Errorf("provide a positive run ID and --request-id (8-80 letters, digits, _ or -)")
+		id, err := strconv.ParseInt(args[0], 10, 64)
+		if err != nil || id <= 0 || strconv.FormatInt(id, 10) != args[0] {
+			return fmt.Errorf("provide a positive 64-bit run ID without leading zeros")
+		}
+		if !regexp.MustCompile("^[A-Za-z0-9_-]{8,80}$").MatchString(o.requestID) {
+			return fmt.Errorf("provide --request-id (8-80 letters, digits, _ or -)")
 		}
 	}
 	if o.output != "json" {
@@ -244,7 +249,7 @@ func (o *automationOptions) execute(cmd *cobra.Command, op string, args []string
 		}
 		result, e := call(op, b)
 		if e != nil {
-			return fmt.Errorf("%w; reuse --request-id %s for this operation", e, o.requestID)
+			return e
 		}
 		return printData(result)
 	case "get":
@@ -380,7 +385,13 @@ func (o *automationOptions) execute(cmd *cobra.Command, op string, args []string
 	if e != nil {
 		return fmt.Errorf("write accepted; read back %s before retrying: %w", key, e)
 	}
-	if d["status"] != want {
+	if op == "update" && submitted["status"] == nil {
+		// An independent status change may have committed since the preliminary read.
+		want, _ = d["status"].(string)
+		if want != "enabled" && want != "disabled" {
+			return fmt.Errorf("write accepted but status unknown; check automation get %s before retrying", key)
+		}
+	} else if d["status"] != want {
 		return fmt.Errorf("write accepted but expected status %s not confirmed", want)
 	}
 	if submitted != nil && !automationDefinitionConfirmed(previous, submitted, d) {
@@ -491,6 +502,9 @@ func automationDiff(path string, before, after any, changes *[]string) {
 				}
 				x, old := a[k]
 				y, newKey := b[k]
+				if next == "meta.appID" && !newKey {
+					continue
+				}
 				if old != newKey {
 					*changes = append(*changes, next)
 				} else {

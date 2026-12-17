@@ -25,6 +25,7 @@ func TestAutomationWrites(t *testing.T) {
 		{"invalid rule", "create", "", "", true, false, false},
 		{"active change needs consent", "update", "enabled", "", false, false, false},
 		{"active edit preserves status", "update", "enabled", "", false, true, true},
+		{"concurrent disable", "update", "enabled", "", false, true, true},
 		{"disabled edit preserves status", "update", "disabled", "", false, false, true},
 		{"disable explicitly", "update", "enabled", "disabled", false, false, true},
 		{"enable explicitly", "update", "disabled", "enabled", false, true, true},
@@ -92,6 +93,9 @@ func TestAutomationWrites(t *testing.T) {
 								t.Error("unexpected write payload")
 							}
 							saved = b
+							if tc.name == "concurrent disable" {
+								saved["status"] = "disabled"
+							}
 							data = b
 						default:
 							t.Errorf("unexpected target")
@@ -128,6 +132,9 @@ func TestAutomationWrites(t *testing.T) {
 				}
 				root.SetArgs(args)
 				err := root.Execute()
+				if tc.name == "concurrent disable" && !strings.Contains(strings.Join(strings.Fields(out.String()), ""), `"status":"disabled"`) {
+					t.Errorf("expected actual status: %s", out.String())
+				}
 				if validations != 1 || (err == nil) != (tc.writes || tc.op == "validate") || (writes != 0) != tc.writes {
 					t.Fatalf("err=%v writes=%d output=%s", err, writes, out.String())
 				}
@@ -170,6 +177,24 @@ func TestAutomationInputFlagGroups(t *testing.T) {
 	}
 }
 
+func TestAutomationDiffIgnoresOmittedServerAppID(t *testing.T) {
+	var changed []string
+	automationDiff("meta", map[string]any{"appID": "160", "version": "1.0.0"}, map[string]any{"version": "1.0.1"}, &changed)
+	if !reflect.DeepEqual(changed, []string{"meta.version"}) {
+		t.Fatal(changed)
+	}
+}
+
+func TestAutomationRecoveryOverflow(t *testing.T) {
+	for _, op := range []string{"retry", "replay"} {
+		cmd := newAutomationCmd()
+		cmd.SetArgs([]string{"run", op, "9223372036854775808", "--request-id", "safe-1234", "--confirm"})
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "run ID") {
+			t.Errorf("%s: expected invalid run ID, got %v", op, err)
+		}
+	}
+}
+
 func TestAutomationRecoverCommands(t *testing.T) {
 	for _, op := range []string{"retry", "replay"} {
 		t.Run(op, func(t *testing.T) {
@@ -203,12 +228,16 @@ func TestAutomationRecoverCommands(t *testing.T) {
 				default:
 					t.Error(r.URL.Path)
 				}
+				if writes > 1 {
+					_, _ = w.Write([]byte(`{"code":40000002,"msg":"task disabled"}`))
+					return
+				}
 				if err := json.NewEncoder(w).Encode(map[string]any{"code": 200, "data": data}); err != nil {
 					t.Errorf("encode %s: %v", r.URL.Path, err)
 				}
 			}))
 			defer server.Close()
-			for _, confirm := range []bool{false, true} {
+			for i, confirm := range []bool{false, true, true} {
 				root := agentCreateTestRoot(t, server.URL)
 				root.AddCommand(newAutomationCmd())
 				args := []string{"automation", "run", op, "123", "--app", "sales", "--appRole", "prod", "--request-id", "request-123", "--access-token", "example"}
@@ -216,11 +245,15 @@ func TestAutomationRecoverCommands(t *testing.T) {
 					args = append(args, "--confirm")
 				}
 				root.SetArgs(args)
-				if err := root.Execute(); (err == nil) != confirm {
+				if err := root.Execute(); i == 2 {
+					if err == nil || !strings.Contains(err.Error(), "task disabled") || strings.Contains(err.Error(), "reuse --request-id") {
+						t.Fatalf("unexpected rejection: %v", err)
+					}
+				} else if (err == nil) != confirm {
 					t.Fatalf("confirm=%v err=%v", confirm, err)
 				}
 			}
-			if writes != 1 {
+			if writes != 2 {
 				t.Fatal(writes)
 			}
 		})
