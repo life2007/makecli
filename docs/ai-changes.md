@@ -1,3 +1,7 @@
+## 2026-12-17 Skill 清单摘要兼容（V45）
+- internal/skillsync：只比较有效的 Git 树 SHA-1，缺失或不可比时返回 unknown，不误报过期或改写锁文件。
+- inventory_test、channel_test：覆盖 stable/beta 的 64 位摘要、缺失、非法及正常版本比较。
+
 ## 2026-12-16 自动化保存与恢复命令
 - cmd/automation 与 internal/api：缺省创建停用，缺省更新不回写旧状态，显式启用需 --confirm。
 - run retry / replay 使用原记录和当前配置两个接口，要求 --confirm 和可复用的 --request-id。
