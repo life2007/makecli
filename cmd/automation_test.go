@@ -176,7 +176,12 @@ func TestAutomationRecoverCommands(t *testing.T) {
 			var writes int
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var b map[string]any
-				json.NewDecoder(r.Body).Decode(&b)
+				if r.ContentLength != 0 {
+					if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+						t.Errorf("decode %s: %v", r.URL.Path, err)
+						return
+					}
+				}
 				var data any
 				switch r.URL.Path {
 				case "/api/make/meta/v1/app":
@@ -198,7 +203,9 @@ func TestAutomationRecoverCommands(t *testing.T) {
 				default:
 					t.Error(r.URL.Path)
 				}
-				json.NewEncoder(w).Encode(map[string]any{"code": 200, "data": data})
+				if err := json.NewEncoder(w).Encode(map[string]any{"code": 200, "data": data}); err != nil {
+					t.Errorf("encode %s: %v", r.URL.Path, err)
+				}
 			}))
 			defer server.Close()
 			for _, confirm := range []bool{false, true} {

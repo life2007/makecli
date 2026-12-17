@@ -149,7 +149,7 @@ func decodeAutomation(raw []byte, jsonOnly bool) (map[string]any, error) {
 	return def, nil
 }
 
-func (o automationOptions) execute(cmd *cobra.Command, op string, args []string) error {
+func (o *automationOptions) execute(cmd *cobra.Command, op string, args []string) error {
 	if (op == "enable" || op == "retry" || op == "replay") && !o.confirm {
 		return fmt.Errorf("review automation %s effects and pass --confirm", op)
 	}
