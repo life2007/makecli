@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.5.29] - 2026-12-30
+
+### Features
+
+- **agent**: Export a redacted `Make.Agent` manifest with `agent export --manifest` for use with `diff` and `apply --dry-run` (#74).
+- **agent**: Inspect plugin binding references, connectivity, and the time of the last check (#74).
+
+### Bug Fixes
+
+- **agent**: Check live vault references in `agent doctor` and report missing or unverifiable credentials (#74).
+- **agent**: Apply safety checks during offline skill validation, reject invalid archive paths, and keep progress messages out of JSON output (#74).
+- **auth**: Block expired JWTs and malformed expiration claims before API and Git requests. Handle fractional expiration times and show recovery steps for the active credential source (#73).
+- **automation**: Clarify how to check an uncertain outcome after a timeout and when to reuse a request ID (#72).
+- **diff**: Preserve numeric precision and account for field defaults. Ignore derived Lookup types and auto-number counters only when the manifest omits them (#74, #75).
+- **logs**: Accept legacy UUID trace IDs in `logs runtime` (#74).
+
+### Documentation
+
+- **event**: Show how to supply subscription credentials through masked prompts or standard input and link to setup guides (#72).
+
+### Maintenance
+
+- **skills**: Update embedded platform skills to `554708a`, including guidance for Agent management, Feishu group chats, and vault credentials.
+
 ## [v0.5.28] - 2026-12-23
 
 ### ⚠ Breaking Changes
@@ -502,7 +526,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before v0.3.0 (v0.1.x–v0.2.x) predate this changelog. See the
 [GitHub releases](https://github.com/qfeius/makecli/releases) for their notes.
 
-[Unreleased]: https://github.com/qfeius/makecli/compare/v0.5.28...HEAD
+[Unreleased]: https://github.com/qfeius/makecli/compare/v0.5.29...HEAD
+[v0.5.29]: https://github.com/qfeius/makecli/releases/tag/v0.5.29
 [v0.5.28]: https://github.com/qfeius/makecli/releases/tag/v0.5.28
 [v0.5.27]: https://github.com/qfeius/makecli/releases/tag/v0.5.27
 [v0.5.26]: https://github.com/qfeius/makecli/releases/tag/v0.5.26
