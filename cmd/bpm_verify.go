@@ -1,5 +1,5 @@
 // [INPUT]: 原版本、写入内容和同一身份读到的最新详情。
-// [OUTPUT]: 已核实的操作回执，或带差异的待核对、结果未知错误。
+// [OUTPUT]: 已核实的操作回执，或带差异的待核对、结果未知时的回读提示。
 // [POS]: cmd/bpm 的写后校验，仅发查询请求，不自动重试写入。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 package cmd
@@ -49,6 +49,12 @@ func (s *bpmSession) verify(ctx context.Context, f *bpmFile, previous *api.BPMDe
 		return writeErr
 	}
 	failure := func(err error) error {
+		if f.Action == "update" {
+			if unknown != nil {
+				return fmt.Errorf("草稿校验已通过，保存结果未知（%v），请用 bpm get %s --from draft 核对内容，勿重复提交: %w", writeErr, f.Key, err)
+			}
+			return fmt.Errorf("已保存，待核对，请用 bpm get %s --from draft 检查草稿: %w", f.Key, err)
+		}
 		if unknown != nil {
 			return fmt.Errorf("%s 结果未知（%v），请核对远端状态，勿重复提交: %w", f.Action, writeErr, err)
 		}

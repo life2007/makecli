@@ -1,5 +1,5 @@
 // [INPUT]: 带版本的审批 JSON 文件、本地模拟 Console 的读写序列。
-// [OUTPUT]: 草稿保存、发布确认、启停隔离、网关异常恢复与回读断言。
+// [OUTPUT]: 草稿保存、发布确认、启停隔离、校验提示、网关异常恢复与回读断言。
 // [POS]: cmd/bpm 写命令端到端协议测试。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 package cmd
@@ -89,7 +89,8 @@ func TestBPMValidationGuards(t *testing.T) {
 	for _, op := range []string{"validate", "save"} {
 		for _, invalid := range []string{bpmInvalid, `{"diagnostics":[]}`} {
 			out, err := bpmRun(t, []string{op, "-f", bpmInput(t, bpmUpdateFile)}, bpmRead(bpmTestBoth()), bpmOK("validate", bpmEdited, invalid))
-			if err == nil || (invalid == bpmInvalid && (!strings.Contains(out, "INVALID_MODE") || !strings.Contains(out, "flowNodes[1]"))) {
+			if err == nil || (invalid == bpmInvalid && (!strings.Contains(err.Error(), "bpm validate") ||
+				!strings.Contains(out, "INVALID_MODE") || !strings.Contains(out, "flowNodes[1]"))) {
 				t.Fatalf("invalid workflow: %s %v", out, err)
 			}
 		}
@@ -117,8 +118,12 @@ func TestBPMValidationGuards(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			file := bpmInput(t, tc.input)
-			if _, err := bpmRun(t, []string{"save", "-f", file}, tc.steps...); err == nil {
+			out, err := bpmRun(t, []string{"save", "-f", file}, tc.steps...)
+			if err == nil {
 				t.Fatal("unsafe save accepted")
+			}
+			if tc.name == "stale" && (!strings.Contains(out, `"conflict": true`) || !strings.Contains(err.Error(), "bpm get close --from draft --out")) {
+				t.Fatalf("missing recovery hint: %s %v", out, err)
 			}
 			if raw, err := os.ReadFile(file); err != nil || !bytes.Equal(raw, []byte(tc.input)) {
 				t.Fatal("changed local file")
@@ -199,7 +204,7 @@ func TestBPMSaveVerification(t *testing.T) {
 				if tc.timeout {
 					want = "结果未知"
 				}
-				if !strings.Contains(err.Error(), want) {
+				if !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "bpm get close --from draft") {
 					t.Fatal(err)
 				}
 				if tc.name == "wrong draft" && (!strings.Contains(out, "approvalMode") || !strings.Contains(out, "changes")) {
@@ -374,7 +379,8 @@ func TestBPMSaveWrappedUnavailable(t *testing.T) {
 		if saved && (err != nil || !strings.Contains(out, `"recovered": true`)) {
 			t.Fatalf("lost confirmed write: %s %v", out, err)
 		}
-		if !saved && (err == nil || !strings.Contains(err.Error(), "结果未知") || !strings.Contains(err.Error(), "503")) {
+		if !saved && (err == nil || !strings.Contains(err.Error(), "结果未知") || !strings.Contains(err.Error(), "503") ||
+			!strings.Contains(err.Error(), "bpm get close --from draft") || !strings.Contains(err.Error(), "勿重复提交")) {
 			t.Fatalf("missing uncertain write: %s %v", out, err)
 		}
 	}

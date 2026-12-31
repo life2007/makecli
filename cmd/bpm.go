@@ -1,5 +1,5 @@
 // [INPUT]: Cobra 参数、应用清单、profile 与 Console 模板详情。
-// [OUTPUT]: makecli bpm 命令组、可见列表、飞书接入状态、单版本详情与带版本的编辑文件。
+// [OUTPUT]: makecli bpm 命令组、可见列表及查询提示、飞书接入状态、单版本详情与带版本的编辑文件。
 // [POS]: cmd 审批配置入口，按当前身份和配对应用限定流程操作范围。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 package cmd
@@ -164,10 +164,19 @@ func (s *bpmSession) list(ctx context.Context, o *bpmOptions) error {
 	if err != nil {
 		return err
 	}
+	var hint string
+	if len(page.Items) == 0 && page.Total == 0 {
+		if o.keyword != "" {
+			hint = "未匹配到可见流程。请去掉 --keyword 查询一次，核对应用和表单"
+		} else {
+			hint = "当前账号没有可见流程。请核对应用、表单可见范围和查看流程权限（workflow.bpm.read）。已知流程标识时用 bpm get <bpmKey> 核实"
+		}
+	}
 	return writeJSONTo(s.out, struct {
 		bpmTarget
 		*api.BPMPage
-	}{s.bpmTarget, page})
+		Hint string `json:"hint,omitempty"`
+	}{s.bpmTarget, page, hint})
 }
 
 func bpmPublished(v *api.BPMVersion) bool {
@@ -207,7 +216,7 @@ func (s *bpmSession) detail(ctx context.Context, key string, manage bool) (*api.
 	view, _ := bpmView(d)
 	if manage {
 		if !d.CanManage {
-			return nil, fmt.Errorf("需要管理流程权限，请核对当前账号及 Console 版本")
+			return nil, fmt.Errorf("需要管理流程权限（workflow.bpm.write），请核对账号权限及 Console 版本。仅查看请用 bpm get %s，不带 --from draft 和 --out", key)
 		}
 		if strings.TrimSpace(d.Revision) == "" || d.DefinitionID == "" || (d.Status != "ENABLED" && d.Status != "DISABLED") {
 			return nil, fmt.Errorf("缺少流程 revision、标识或状态，请核对 Console 版本后重新读取")

@@ -1,5 +1,5 @@
 // [INPUT]: 带目标环境和 revision 的审批文件或已复核的草稿。
-// [OUTPUT]: 两种编辑预览、草稿写入、确认发布和单独启停，写后核对远端状态。
+// [OUTPUT]: 两种编辑预览、草稿写入、确认发布和单独启停，校验和冲突恢复提示。
 // [POS]: cmd/bpm 写入编排，业务规则和并发检查由 Console、Workflow 裁决。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 package cmd
@@ -133,7 +133,7 @@ func (s *bpmSession) prepare(ctx context.Context, o *bpmOptions, save bool) erro
 			if err := writeJSONTo(s.out, map[string]any{"conflict": true, "bpmKey": f.Key, "changes": changes}); err != nil {
 				return err
 			}
-			return fmt.Errorf("流程 revision 已变化，请重新导出并核对差异，保留原文件")
+			return fmt.Errorf("流程 revision 已变化，请保留原文件，用 bpm get %s --from draft --out <新文件> 重新导出，核对差异后再修改", f.Key)
 		}
 	}
 	validation, err := s.templates.Validate(ctx, preview)
@@ -155,7 +155,7 @@ func (s *bpmSession) prepare(ctx context.Context, o *bpmOptions, save bool) erro
 			return err
 		}
 		if !*validation.Valid {
-			return fmt.Errorf("流程校验未通过，请检查 diagnostics 的节点和字段")
+			return fmt.Errorf("流程校验未通过，未写入。请按 diagnostics 核对节点和字段，修正后用 bpm validate -f <文件> --diff 复查")
 		}
 		return nil
 	}

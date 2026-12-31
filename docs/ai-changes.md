@@ -1,3 +1,11 @@
+## 2026-12-31 审批异常提示复审
+- cmd/bpm.go 和 bpm_verify.go 只对确实为空的列表提示排查步骤。更新草稿后回读不一致时，明确按草稿版本核对。
+- cmd/bpm_test.go 和 bpm_write_test.go 补充旧响应未给 total、同时有发布版与草稿时的用例。
+
+## 2026-12-31 审批异常提示与恢复复测
+- cmd/bpm.go、bpm_write.go、bpm_verify.go 补充空列表提示、只读查看、版本冲突和写后核对步骤。保留原诊断与重试策略。
+- cmd/bpm_test.go、bpm_write_test.go 覆盖提示、冲突和 503 回读。全量测试、vet、lint、BPM 竞态测试通过。
+
 ## 2026-12-31 审批模板飞书接入状态
 - internal/api/bpm.go、cmd/bpm.go 仅向列表和详情透传是否启用飞书与接入状态，保留 false 和未返回的区别，不写入草稿。
 - cmd/bpm_test.go 覆盖新旧响应与草稿隔离。通过全量测试、vet、lint、BPM 竞态测试及 Dev 已接入与未接入对照。

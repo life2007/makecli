@@ -1,5 +1,5 @@
 // [INPUT]: Cobra 根命令和本地 Console/Meta 服务。
-// [OUTPUT]: 审批流程命令的选版、权限、飞书接入状态、差异及文件契约测试。
+// [OUTPUT]: 审批流程命令的选版、恢复提示、权限、飞书接入状态、差异及文件契约测试。
 // [POS]: cmd/bpm 命令集成测试，不接触真实应用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 package cmd
@@ -148,6 +148,12 @@ func TestBPMList(t *testing.T) {
 		step bpmStep
 		want string
 	}{
+		{"empty", []string{"list"},
+			bpmOK("list", `{"appKey":"sandbox","pageNo":1,"pageSize":20}`, `{"pageNo":1,"pageSize":20,"total":0,"items":[]}`), "bpm get"},
+		{"no match", []string{"list", "--keyword", "结项"},
+			bpmOK("list", `{"appKey":"sandbox","keyword":"结项","pageNo":1,"pageSize":20}`, `{"pageNo":1,"pageSize":20,"total":0,"items":[]}`), "--keyword"},
+		{"partial", []string{"list"},
+			bpmOK("list", `{"appKey":"sandbox","pageNo":1,"pageSize":20}`, `{"pageNo":1,"pageSize":20,"items":[{"bpmKey":"close"}]}`), "close"},
 		{"templates", []string{"list", "--page", "2", "--size", "1", "--keyword", "结项"},
 			bpmOK("list", `{"appKey":"sandbox","keyword":"结项","pageNo":2,"pageSize":1}`, `{"pageNo":2,"pageSize":1,"total":2,"items":[{"definitionId":9007199254740999,"bpmKey":"close","name":"结项","entityKey":"orders","status":"DISABLED"}]}`), "9007199254740999"},
 		{"unbound", []string{"list", "--unbound"},
@@ -155,6 +161,9 @@ func TestBPMList(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := bpmRun(t, tc.args, tc.step)
+			if strings.Contains(out, `"hint"`) != (tc.name == "empty" || tc.name == "no match") {
+				t.Fatalf("unexpected list hint: %s", out)
+			}
 			if err != nil || !strings.Contains(out, tc.want) || !strings.Contains(out, `"appKey": "sandbox"`) || !strings.Contains(out, `"items"`) || !strings.Contains(out, `"context": "test"`) {
 				t.Fatalf("out=%s err=%v", out, err)
 			}
@@ -289,5 +298,13 @@ func TestBPMFeishuConnectionIsReadOnlyMetadata(t *testing.T) {
 	old, err := bpmRun(t, []string{"get", "close"}, bpmRead(bpmTestBoth()))
 	if err != nil || strings.Contains(old, "feishu") {
 		t.Fatalf("missing metadata treated as known: %s %v", old, err)
+	}
+}
+
+func TestBPMViewerHint(t *testing.T) {
+	view := strings.Replace(bpmTestBoth(), `"canManage":true`, `"canManage":false`, 1)
+	out, err := bpmRun(t, []string{"get", "close", "--from", "draft"}, bpmRead(view))
+	if err == nil || out != "" || !strings.Contains(err.Error(), "workflow.bpm.write") || !strings.Contains(err.Error(), "bpm get close") {
+		t.Fatalf("viewer: %s %v", out, err)
 	}
 }
