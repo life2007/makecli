@@ -554,6 +554,35 @@ makecli app redeploy --status --wait --timeout 10m        # 等待查询时选�
 
 ---
 
+### 审批流程配置
+
+`bpm` 与 Console 设计器共用草稿。`--context` 选择后端，`--appRole` 默认 `beta`。列表返回所选环境的实际 `appKey`。查看权限只能读当前配置，管理权限可以导出、校验、保存、发布和启停。
+
+```bash
+target=(--context test --app project --appRole beta)
+makecli bpm list "${target[@]}" --keyword 结项
+makecli bpm list "${target[@]}" --unbound
+makecli bpm get close "${target[@]}" --from draft --out approval.json
+
+# 仅编辑文件中的 definition，保留原有版本信息
+makecli bpm validate "${target[@]}" -f approval.json --diff
+makecli bpm save "${target[@]}" -f approval.json
+makecli bpm get close "${target[@]}" --from draft --diff-current
+
+# 用户确认全部变化后，使用上一步返回的 revision。发布会立即启用流程
+# makecli bpm publish close "${target[@]}" --revision "$REVISION" --confirm
+```
+
+`--out` 要求新文件。没有草稿时会导出已发布版作为编辑起点。`validate --diff` 只对比本次编辑，`get --from draft --diff-current` 列出发布后将生效的全部变化。冲突时保留本地文件，重新导出并核对。出现超时或回读不符时，先检查实际版本，避免重复提交。
+
+服务端先升级 Workflow 和 Console，再使用新版 CLI。完整新建仅在 `definition` 内指定表单，旧服务会因缺少顶层表单标识而拒绝请求。
+
+新建时准备单个 JSON 对象，包含 `action`（`create`）、`context`、`appRole`、实际 `appKey`、流程 `name` 和完整的 `definition`。定义沿用 `Make.BPM`，包含相同的 `appKey` 和未绑定的 `entityKey`，省略服务端分配的 `key`。用同样的 `validate` 和 `save` 命令保存，再用返回的 `bpmKey` 复核。
+
+`bpm disable <key>` 暂停接收新申请，`bpm enable <key>` 恢复当前已发布版。两者均保留草稿和在途单据。
+
+---
+
 ### 自动化
 
 自动化规则让应用在指定时间或数据发生变更时，按设定的条件执行动作，例如发送 HTTP 请求或飞书消息。

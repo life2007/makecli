@@ -1,3 +1,9 @@
+## 2026-12-31 审批流程配置与版本复核
+- `cmd/bpm*.go`、`internal/api/bpm*.go` 增加七个命令和 Console 模板协议测试，入口见 README 与各层 CLAUDE.md。
+- 按实际应用和权限选择版本，编辑文件保留原 revision。预览比较本次修改，确认发布前展示草稿与已发布版的完整差异。
+- 新建一次传完整定义，冲突不转更新。保存、发布与单独启停后核对详情。超时只读查证，新建无 key 时按绑定表单分页核实。
+- 验证使用本地模拟服务、专项竞态测试、make vet、make test 与 golangci-lint。部署需先升级 Workflow 和 Console，真实账号跨端联调另验。
+
 ## 2026-10-26：TC-013 初始化期间构建日志漏读回归
 - 摘要：先保存构建起点，再扫描部署历史，防止期间新增构建失败被 tail=0 跳过。
 - 涉及文件：logs_stages、logs_follow_start_test、帮助、README及模块地图；详见 ai-changes-app-build-logs.md。

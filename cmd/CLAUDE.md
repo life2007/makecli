@@ -2,6 +2,7 @@
 > L2 | 父级: /CLAUDE.md
 
 ## 渲染约定
+- `bpm.go` 提供审批配置命令组、列表与单版本查看和导出。`bpm_diff.go` 对齐节点并保留顺序差异。`bpm_write.go` 校验目标和版本，分开处理草稿、确认发布与启停。`bpm_verify.go` 只读核实写入结果。`bpm_test.go`、`bpm_write_test.go` 覆盖 CLI 请求与失败恢复。
 - `automation.go` 提供自动化配置、启停与执行记录查询。配置使用完整定义，更新保留启停状态，回读校验显式字段并允许自动补值，HTTP 请求体保持精确比对。
 - `logs_runtime.go`：接受标准追踪号或规范化历史 UUID 后查询运行日志，无需应用及时间；服务端正序分页，auto/table/json 输出并标识不完整结果。
 - `logs_deploy.go`：顶级 logs deploy，app.yaml/--app 与 HEAD/--commit-sha、--appRole beta（默认）/prod 定位任务；build 查询直接传 beta/prod，兼容旧任务环境并校验对应应用配对，JSON 输出 appRole（beta/prod）；stage=build/deploy/all；tail 默认每阶段 200，follow 默认总计 3m；单个进程 worker 负责正文、debug 和最终错误输出，stdout/stderr 阻塞仍可按 124/130 退出。

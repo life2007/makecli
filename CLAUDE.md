@@ -86,6 +86,8 @@ brew install makecli
 
 ## 文档入口与变更
 
+- `bpm` 操作 Console 审批流程模板。使用实际配对应用键，导出带原版本的编辑文件，保存后回读，发布需复核并确认，启停独立。示例见 README 的审批流程配置。
+
 - Agent 配置 Wave 0 / 1A / 1B / 飞书群聊与保险箱的当前用法见 `internal/skillcontent/agent-management.md`。内置 `skills read makecli` 提供导航，平台子模块保持钉住。下方日期条目为历史记录。
 
 
