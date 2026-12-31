@@ -1,3 +1,7 @@
+## 2026-12-31 审批草稿保存异常核对
+- internal/api/bpm.go 识别 HTTP 200 中的 503，保留业务码，与 502、504 共用原有写后回读逻辑，不影响其他客户端。
+- cmd/bpm_write_test.go 覆盖回读确认与旧草稿两种结果，断言不重发。通过全量测试、vet、lint 和 BPM 竞态测试。
+
 ## 2026-12-31 审批 Dev 联调修正
 - internal/api/bpm.go 保留 502、503、504 的 HTTP 状态，复用结果未知时的只读核对。限定 BPM 客户端。
 - internal/api/bpm_test.go 覆盖纯文本及 JSON 网关错误，测试、竞态和 lint 通过。

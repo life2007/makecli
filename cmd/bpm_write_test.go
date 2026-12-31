@@ -1,5 +1,5 @@
 // [INPUT]: 带版本的审批 JSON 文件、本地模拟 Console 的读写序列。
-// [OUTPUT]: 草稿保存、发布确认、启停隔离、异常恢复与回读断言。
+// [OUTPUT]: 草稿保存、发布确认、启停隔离、网关异常恢复与回读断言。
 // [POS]: cmd/bpm 写命令端到端协议测试。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 package cmd
@@ -358,5 +358,24 @@ func TestBPMStatusTimeoutAndPermissions(t *testing.T) {
 	status.httpStatus = 504
 	if _, err := bpmRun(t, args, bpmRead(bpmTestBoth()), status, bpmRead(bpmTestBoth())); err == nil || !strings.Contains(err.Error(), "结果未知") {
 		t.Fatalf("unverified timeout: %v", err)
+	}
+}
+
+func TestBPMSaveWrappedUnavailable(t *testing.T) {
+	save := bpmPost("draft/save", bpmEdited)
+	save.response = `{"code":503,"msg":"service unavailable"}`
+	for _, saved := range []bool{true, false} {
+		detail := bpmTestBoth()
+		if saved {
+			detail = bpmAfterSave()
+		}
+		steps := append(bpmUpdateChecks(), save, bpmRead(detail))
+		out, err := bpmRun(t, []string{"save", "-f", bpmInput(t, bpmUpdateFile)}, steps...)
+		if saved && (err != nil || !strings.Contains(out, `"recovered": true`)) {
+			t.Fatalf("lost confirmed write: %s %v", out, err)
+		}
+		if !saved && (err == nil || !strings.Contains(err.Error(), "结果未知") || !strings.Contains(err.Error(), "503")) {
+			t.Fatalf("missing uncertain write: %s %v", out, err)
+		}
 	}
 }

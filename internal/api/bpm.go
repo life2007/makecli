@@ -1,6 +1,6 @@
 // [INPUT]: Meta 应用配对、当前身份和 Console 流程模板 POST 接口。
 // [OUTPUT]: BPMTemplates 按实际 appKey 查询、校验、修改草稿、发布及启停。
-// [POS]: internal/api 的审批配置客户端，保留动态 DSL 数值、请求级版本依据和网关异常状态。
+// [POS]: internal/api 的审批配置客户端，保留动态 DSL 数值、请求级版本依据和 HTTP 或业务码中的网关异常状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 package api
 
@@ -196,8 +196,8 @@ func (b *BPMTemplates) post(ctx context.Context, op, revision string, body, data
 	if err != nil {
 		return err
 	}
-	if res.Code != nil && isAmbiguousGatewayCode(*res.Code) {
-		return unknown("gateway error")
+	if res.Code != nil && (isAmbiguousGatewayCode(*res.Code) || *res.Code == http.StatusServiceUnavailable) {
+		return unknown(fmt.Sprintf("gateway error %d", *res.Code))
 	}
 	if res.httpStatus != http.StatusOK || (res.Code != nil && *res.Code != http.StatusOK) {
 		msg := sanitizeServerMessage(res.Msg, [][2]string{{"Authorization", "Bearer " + client.token}})
