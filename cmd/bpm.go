@@ -1,5 +1,5 @@
 // [INPUT]: Cobra 参数、应用清单、profile 与 Console 模板详情。
-// [OUTPUT]: makecli bpm 命令组、可见列表、单版本详情与带版本的编辑文件。
+// [OUTPUT]: makecli bpm 命令组、可见列表、飞书接入状态、单版本详情与带版本的编辑文件。
 // [POS]: cmd 审批配置入口，按当前身份和配对应用限定流程操作范围。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 package cmd
@@ -260,6 +260,12 @@ func (s *bpmSession) get(ctx context.Context, key string, o *bpmOptions) error {
 		v, source = bpmEditBase(d)
 	}
 	result := s.result(d, v, source)
+	if d.FeishuEnabled != nil {
+		result["feishuEnabled"] = *d.FeishuEnabled
+	}
+	if d.FeishuConnectStatus != "" {
+		result["feishuConnectStatus"] = d.FeishuConnectStatus
+	}
 	if edit {
 		result["revision"] = d.Revision
 	}

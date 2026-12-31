@@ -1,3 +1,7 @@
+## 2026-12-31 审批模板飞书接入状态
+- internal/api/bpm.go、cmd/bpm.go 仅向列表和详情透传是否启用飞书与接入状态，保留 false 和未返回的区别，不写入草稿。
+- cmd/bpm_test.go 覆盖新旧响应与草稿隔离。通过全量测试、vet、lint、BPM 竞态测试及 Dev 已接入与未接入对照。
+
 ## 2026-12-31 审批草稿保存异常核对
 - internal/api/bpm.go 识别 HTTP 200 中的 503，保留业务码，与 502、504 共用原有写后回读逻辑，不影响其他客户端。
 - cmd/bpm_write_test.go 覆盖回读确认与旧草稿两种结果，断言不重发。通过全量测试、vet、lint 和 BPM 竞态测试。

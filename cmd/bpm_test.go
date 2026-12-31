@@ -1,5 +1,5 @@
 // [INPUT]: Cobra 根命令和本地 Console/Meta 服务。
-// [OUTPUT]: 审批流程命令的选版、权限、差异及文件契约测试。
+// [OUTPUT]: 审批流程命令的选版、权限、飞书接入状态、差异及文件契约测试。
 // [POS]: cmd/bpm 命令集成测试，不接触真实应用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 package cmd
@@ -266,5 +266,28 @@ func TestBPMChanges(t *testing.T) {
 	}
 	if len(bpmChanges(nil, before)) == 0 {
 		t.Fatal("creation not shown")
+	}
+}
+
+func TestBPMFeishuConnectionIsReadOnlyMetadata(t *testing.T) {
+	const flags = `"feishuEnabled":false,"feishuConnectStatus":"NOT_CONNECTED","appSecretName":"secretRef","feishuConnectErrorMessage":"internal"`
+	page := `{"pageNo":1,"pageSize":20,"total":1,"items":[{"bpmKey":"close",` + flags + `}]}`
+	list, err := bpmRun(t, []string{"list"}, bpmOK("list", `{"appKey":"sandbox","pageNo":1,"pageSize":20}`, page))
+	if err != nil || !strings.Contains(list, `"feishuEnabled": false`) || !strings.Contains(list, `"feishuConnectStatus": "NOT_CONNECTED"`) || strings.Contains(list, "secretRef") || strings.Contains(list, "internal") {
+		t.Fatalf("list did not preserve safe connection state: %s %v", list, err)
+	}
+	file := filepath.Join(t.TempDir(), "draft.json")
+	detail := `{"feishuEnabled":true,"feishuConnectStatus":"CONNECTED","appSecretName":"secretRef",` + bpmTestBoth()[1:]
+	out, err := bpmRun(t, []string{"get", "close", "--from", "draft", "--out", file}, bpmRead(detail))
+	if err != nil || !strings.Contains(out, `"feishuEnabled": true`) || !strings.Contains(out, `"feishuConnectStatus": "CONNECTED"`) || strings.Contains(out, "secretRef") {
+		t.Fatalf("unexpected detail: %s %v", out, err)
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil || bytes.Contains(raw, []byte("feishu")) {
+		t.Fatalf("connection state leaked into editable file: %v", err)
+	}
+	old, err := bpmRun(t, []string{"get", "close"}, bpmRead(bpmTestBoth()))
+	if err != nil || strings.Contains(old, "feishu") {
+		t.Fatalf("missing metadata treated as known: %s %v", old, err)
 	}
 }

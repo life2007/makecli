@@ -1,6 +1,6 @@
 // [INPUT]: Meta 应用配对、当前身份和 Console 流程模板 POST 接口。
 // [OUTPUT]: BPMTemplates 按实际 appKey 查询、校验、修改草稿、发布及启停。
-// [POS]: internal/api 的审批配置客户端，保留动态 DSL 数值、请求级版本依据和 HTTP 或业务码中的网关异常状态。
+// [POS]: internal/api 的审批配置客户端，保留动态 DSL 数值、请求级版本依据、飞书接入状态和 HTTP 或业务码中的网关异常状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 package api
 
@@ -50,14 +50,16 @@ type BPMPage struct {
 }
 
 type BPMSummary struct {
-	DefinitionID   json.Number        `json:"definitionId,omitempty"`
-	BPMKey         string             `json:"bpmKey"`
-	Name           string             `json:"name"`
-	EntityKey      string             `json:"entityKey"`
-	EntityName     string             `json:"entityName,omitempty"`
-	Status         string             `json:"status"`
-	BindingStatus  string             `json:"bindingStatus,omitempty"`
-	CurrentVersion *BPMVersionSummary `json:"currentVersion,omitempty"`
+	FeishuEnabled       *bool              `json:"feishuEnabled,omitempty"`
+	FeishuConnectStatus string             `json:"feishuConnectStatus,omitempty"`
+	DefinitionID        json.Number        `json:"definitionId,omitempty"`
+	BPMKey              string             `json:"bpmKey"`
+	Name                string             `json:"name"`
+	EntityKey           string             `json:"entityKey"`
+	EntityName          string             `json:"entityName,omitempty"`
+	Status              string             `json:"status"`
+	BindingStatus       string             `json:"bindingStatus,omitempty"`
+	CurrentVersion      *BPMVersionSummary `json:"currentVersion,omitempty"`
 }
 
 type BPMVersionSummary struct {
@@ -71,14 +73,16 @@ type BPMEntity struct {
 }
 
 type BPMDetail struct {
-	DefinitionID json.Number  `json:"definitionId"`
-	Name         string       `json:"name"`
-	Status       string       `json:"definitionStatus"`
-	CanManage    bool         `json:"canManage"`
-	Revision     string       `json:"revision"`
-	Current      *BPMVersion  `json:"currentVersion"`
-	Draft        *BPMVersion  `json:"draftVersion"`
-	History      []BPMVersion `json:"historicalVersions"`
+	FeishuEnabled       *bool        `json:"feishuEnabled,omitempty"`
+	FeishuConnectStatus string       `json:"feishuConnectStatus,omitempty"`
+	DefinitionID        json.Number  `json:"definitionId"`
+	Name                string       `json:"name"`
+	Status              string       `json:"definitionStatus"`
+	CanManage           bool         `json:"canManage"`
+	Revision            string       `json:"revision"`
+	Current             *BPMVersion  `json:"currentVersion"`
+	Draft               *BPMVersion  `json:"draftVersion"`
+	History             []BPMVersion `json:"historicalVersions"`
 }
 
 type BPMVersion struct {
