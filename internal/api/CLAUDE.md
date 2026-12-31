@@ -1,7 +1,7 @@
 # internal/api/
 > L2 | 父级: /CLAUDE.md
 
-- `bpm.go` 通过 Meta 选择实际应用键，复用 Console 流程模板接口。草稿更新与发布单独携带版本头，调试隐藏正文。`bpm_test.go` 验证配对、请求隔离、错误与取消。
+- `bpm.go` 通过 Meta 选择实际应用键，复用 Console 流程模板接口。草稿更新与发布单独携带版本头，调试隐藏正文。`bpm_test.go` 验证配对、请求隔离、错误与取消。网关 502/503/504 即使返回纯文本也保留状态，写入结果回读核对。
 
 - `event.go` 通过 Meta App 配对信息定位所选环境，再以该环境的实际 App key 调用 Change 管理接口。复用应用请求头、追踪及敏感请求脱敏，事件请求拒绝重定向。
 - `event_subscription_write.go` 封装 Change 事件组写接口，保留配置版本、幂等 ID、移除确认及凭据错误脱敏。

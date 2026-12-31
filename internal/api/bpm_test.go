@@ -109,6 +109,9 @@ func TestBPMErrors(t *testing.T) {
 		{"auth", 200, `{"code":990300403}`, false, true},
 		{"http auth", 401, `{"msg":"test-token"}`, false, true},
 		{"timeout", 504, `{"code":200,"data":true}`, true, false},
+		{"gateway text", 502, "bad gateway", true, false},
+		{"service unavailable", 503, "upstream connect error test-token", true, false},
+		{"service unavailable json", 503, `{"code":503}`, true, false},
 		{"wrapped timeout", 200, `{"code":504}`, true, false},
 		{"broken", 200, "not json", true, false},
 		{"null", 200, `{"code":200,"data":null}`, true, false},
@@ -132,6 +135,9 @@ func TestBPMErrors(t *testing.T) {
 			var ambiguous *AmbiguousResponseError
 			if err == nil || errors.As(err, &ambiguous) != tc.unknown || errors.Is(err, ErrAuthFailed) != tc.auth || strings.Contains(err.Error(), "test-token") {
 				t.Fatalf("wrong error: %v", err)
+			}
+			if tc.status >= 500 && !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d", tc.status)) {
+				t.Fatalf("missing gateway status: %v", err)
 			}
 		})
 	}

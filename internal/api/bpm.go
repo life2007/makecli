@@ -1,6 +1,6 @@
 // [INPUT]: Meta 应用配对、当前身份和 Console 流程模板 POST 接口。
 // [OUTPUT]: BPMTemplates 按实际 appKey 查询、校验、修改草稿、发布及启停。
-// [POS]: internal/api 的审批配置客户端，保留动态 DSL 数值和请求级版本依据。
+// [POS]: internal/api 的审批配置客户端，保留动态 DSL 数值、请求级版本依据和网关异常状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 package api
 
@@ -185,13 +185,18 @@ func (b *BPMTemplates) post(ctx context.Context, op, revision string, body, data
 		client.headers["X-Make-Bpm-Revision"] = revision
 	}
 	var res bpmResponse
-	if err := client.requestContext(ctx, http.MethodPost, "", "/console/v1/bpm/templates/"+op, body, &res); err != nil {
-		return err
-	}
+	err := client.requestContext(ctx, http.MethodPost, "", "/console/v1/bpm/templates/"+op, body, &res)
 	unknown := func(message string) error {
 		return &AmbiguousResponseError{HTTPStatus: res.httpStatus, Err: fmt.Errorf("BPM %s: %s (HTTP %d)", op, message, res.httpStatus)}
 	}
-	if isAmbiguousGatewayCode(res.httpStatus) || (res.Code != nil && isAmbiguousGatewayCode(*res.Code)) {
+	// 滚动发布期间网关可能返回纯文本。写入结果仍需回读，不能按解析失败直接重发。
+	if isAmbiguousGatewayCode(res.httpStatus) || res.httpStatus == http.StatusServiceUnavailable {
+		return unknown("gateway error")
+	}
+	if err != nil {
+		return err
+	}
+	if res.Code != nil && isAmbiguousGatewayCode(*res.Code) {
 		return unknown("gateway error")
 	}
 	if res.httpStatus != http.StatusOK || (res.Code != nil && *res.Code != http.StatusOK) {

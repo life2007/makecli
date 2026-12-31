@@ -1,3 +1,7 @@
+## 2026-12-31 审批 Dev 联调修正
+- internal/api/bpm.go 保留 502、503、504 的 HTTP 状态，复用结果未知时的只读核对。限定 BPM 客户端。
+- internal/api/bpm_test.go 覆盖纯文本及 JSON 网关错误，测试、竞态和 lint 通过。
+
 ## 2026-12-31 审批流程配置与版本复核
 - `cmd/bpm*.go`、`internal/api/bpm*.go` 增加七个命令和 Console 模板协议测试，入口见 README 与各层 CLAUDE.md。
 - 按实际应用和权限选择版本，编辑文件保留原 revision。预览比较本次修改，确认发布前展示草稿与已发布版的完整差异。
